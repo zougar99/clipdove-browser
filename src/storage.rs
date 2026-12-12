@@ -60,6 +60,9 @@ pub struct Store {
     pub logins: crate::vault::Logins,
     /// What each site is allowed to do, decided once and remembered.
     pub permissions: crate::permissions::Permissions,
+    /// Installed extensions, read again from their folders on every start so
+    /// an edited extension is the one that runs.
+    pub addons: crate::addons::Addons,
     dir: Option<PathBuf>,
 }
 
@@ -95,6 +98,9 @@ impl Store {
             }
             if let Ok(text) = std::fs::read_to_string(dir.join("permissions.tsv")) {
                 store.permissions = crate::permissions::Permissions::from_text(&text);
+            }
+            if let Ok(text) = std::fs::read_to_string(dir.join("addons.tsv")) {
+                store.addons.load_text(&text);
             }
         }
         if store.bookmarks.is_empty() {
@@ -170,6 +176,21 @@ impl Store {
     pub fn save_permissions(&self) {
         let Some(dir) = &self.dir else { return };
         let _ = std::fs::write(dir.join("permissions.tsv"), self.permissions.to_text());
+    }
+
+    /// Write the extension list. The manifests themselves are read from the
+    /// folders, so an extension that was edited is picked up next start.
+    pub fn save_addons(&self) {
+        let Some(dir) = &self.dir else { return };
+        let _ = std::fs::write(dir.join("addons.tsv"), self.addons.to_text());
+    }
+
+    /// Where an extension folder is unpacked, beside the profile so a person
+    /// can find it.
+    pub fn addons_folder(&self) -> Option<std::path::PathBuf> {
+        let dir = self.dir.as_ref()?;
+        let folder = dir.parent().unwrap_or(dir).join("Addons");
+        Some(folder)
     }
 
     pub fn save_prefs(&self) {

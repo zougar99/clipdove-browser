@@ -9,11 +9,14 @@
 
 mod about_config;
 mod account;
+mod addons;
 mod app;
+mod archive;
 mod devtools;
 mod downloads;
 mod engines;
 mod htmltext;
+mod json;
 mod model;
 mod net;
 mod page;
@@ -24,6 +27,7 @@ mod permissions;
 mod safety;
 mod session;
 mod storage;
+mod style;
 mod suggest;
 mod tracking;
 mod ui_doc;
@@ -642,6 +646,141 @@ fn main() -> eframe::Result<()> {
             "a name and password in front of a site is not shown",
             !window::showing("https://user:pass@example.com/a").main.contains("pass"),
             "the password was shown".to_string(),
+        );
+
+        // 23. A manifest reads, whichever family wrote it.
+        let firefox = r#"{
+          "manifest_version": 2, "name": "Quiet", "version": "2.1",
+          "browser_specific_settings": {"gecko": {"id": "quiet@example.org"}},
+          "content_scripts": [{"matches": ["*://*.example.com/*"], "css": ["calm.css"]}]
+        }"#;
+        let chrome = r#"{
+          "manifest_version": 3, "name": "Dark", "version": "1.10",
+          "background": {"service_worker": "worker.js"},
+          "content_scripts": [{"matches": ["https://*/*"], "css": ["dark.css"]}],
+          "host_permissions": ["https://*/*"]
+        }"#;
+        let f = addons::read_manifest(firefox);
+        check("a Firefox manifest reads", f.is_ok(), format!("{f:?}"));
+        let f = f.unwrap();
+        check(
+            "a Firefox manifest is called Firefox",
+            f.family == Some(addons::Family::Firefox),
+            format!("{:?}", f.family),
+        );
+        check(
+            "a version keeps the way it was written",
+            addons::read_manifest(chrome).map(|a| a.version) == Ok("1.10".to_string()),
+            "1.10 did not come back as 1.10".to_string(),
+        );
+        let c = addons::read_manifest(chrome).unwrap();
+        check(
+            "a Chrome manifest is called Chrome and finds its worker",
+            c.family == Some(addons::Family::Chrome)
+                && c.background.as_deref() == Some("worker.js"),
+            format!("{:?} {:?}", c.family, c.background),
+        );
+        check(
+            "a manifest with no name is refused rather than guessed at",
+            addons::read_manifest(r#"{"manifest_version":3,"version":"1"}"#).is_err(),
+            "a nameless manifest was accepted".to_string(),
+        );
+
+        // 24. A host pattern matches what it names and nothing else.
+        check(
+            "a starred name covers the bare name and not a look-alike",
+            addons::pattern_matches("*://*.example.com/*", "https://a.example.com/x")
+                && addons::pattern_matches("*://*.example.com/*", "https://example.com/")
+                && !addons::pattern_matches("*://*.example.com/*", "https://notexample.com/"),
+            "the pattern matched wrongly".to_string(),
+        );
+        check(
+            "no extension reaches this program's own pages",
+            !addons::pattern_matches("<all_urls>", "bwc://settings")
+                && !addons::pattern_matches("*://*/*", "bwc://settings")
+                && !addons::pattern_matches("<all_urls>", "about:config"),
+            "an extension could reach the settings page".to_string(),
+        );
+
+        // 25. An archive hands back its manifest, and refuses a name that climbs.
+        let zip = {
+            // A stored zip holding one manifest, built by hand so the check
+            // does not depend on a compressor being present.
+            let body = br#"{"manifest_version":3,"name":"Z","version":"1.0"}"#;
+            let name = b"manifest.json";
+            let mut out: Vec<u8> = Vec::new();
+            out.extend_from_slice(b"PK");
+            for v in [20u16, 0, 0, 0, 0] { out.extend_from_slice(&v.to_le_bytes()); }
+            out.extend_from_slice(&0u32.to_le_bytes());
+            out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+            out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+            out.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(name);
+            out.extend_from_slice(body);
+            let dir_start = out.len();
+            let mut dir: Vec<u8> = Vec::new();
+            dir.extend_from_slice(b"PK");
+            for v in [20u16, 20, 0, 0, 0, 0] { dir.extend_from_slice(&v.to_le_bytes()); }
+            dir.extend_from_slice(&0u32.to_le_bytes());
+            dir.extend_from_slice(&(body.len() as u32).to_le_bytes());
+            dir.extend_from_slice(&(body.len() as u32).to_le_bytes());
+            dir.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            dir.extend_from_slice(&0u16.to_le_bytes());
+            dir.extend_from_slice(&0u16.to_le_bytes());
+            dir.extend_from_slice(&0u16.to_le_bytes());
+            dir.extend_from_slice(&0u16.to_le_bytes());
+            dir.extend_from_slice(&0u32.to_le_bytes());
+            dir.extend_from_slice(&0u32.to_le_bytes());
+            dir.extend_from_slice(name);
+            out.extend_from_slice(&dir);
+            out.extend_from_slice(b"PK");
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(&1u16.to_le_bytes());
+            out.extend_from_slice(&1u16.to_le_bytes());
+            out.extend_from_slice(&(dir.len() as u32).to_le_bytes());
+            out.extend_from_slice(&(dir_start as u32).to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out
+        };
+        let opened = archive::Archive::read(&zip);
+        check("an archive hands back its manifest", opened.is_ok(), format!("{opened:?}"));
+        check(
+            "the manifest in an archive is the one that was written",
+            opened.as_ref().ok().and_then(|a| a.manifest().ok()).map(|m| m.contains("\"Z\""))
+                == Some(true),
+            "the manifest did not come out".to_string(),
+        );
+        check(
+            "a file that is not an archive is refused",
+            archive::Archive::read(b"not a zip at all").is_err(),
+            "a non-archive was read".to_string(),
+        );
+
+        // 26. A stylesheet is applied where it acts on drawn text, and the
+        // rest is counted rather than silently dropped.
+        let css = "body { color: #102030; font-size: 18px; display: grid; }";
+        let rules = style::read(css);
+        check(
+            "a stylesheet's colour and size are read",
+            rules.color == Some((0x10, 0x20, 0x30)) && rules.size == Some(18.0),
+            format!("{rules:?}"),
+        );
+        check(
+            "a layout rule is counted and not guessed at",
+            rules.ignored_declarations >= 1,
+            format!("{} ignored", rules.ignored_declarations),
+        );
+        check(
+            "a rule for one element is skipped whole",
+            style::read("h1{color:red} body{color:blue}").color == Some((0, 0, 255)),
+            "the element rule was applied to the page".to_string(),
+        );
+        check(
+            "a stylesheet cannot make text unreadable",
+            style::read("body{font-size:1px}").size.is_none(),
+            "1px text was accepted".to_string(),
         );
 
         println!();

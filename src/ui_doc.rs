@@ -22,6 +22,9 @@ pub struct DocStyle {
     pub accent: Color32,
     pub base_size: f32,
     pub column_width: f32,
+    /// Set when an extension asked for a different background. None means the
+    /// window's own colour, which is what a page gets by default.
+    pub background: Option<Color32>,
 }
 
 impl DocStyle {
@@ -34,6 +37,7 @@ impl DocStyle {
                 accent: Color32::from_rgb(0x5B, 0x8D, 0xF6),
                 base_size: 15.5,
                 column_width: 1000.0,
+                background: None,
             }
         } else {
             DocStyle {
@@ -43,6 +47,7 @@ impl DocStyle {
                 accent: Color32::from_rgb(0x2C, 0x5C, 0xD6),
                 base_size: 15.5,
                 column_width: 1000.0,
+                background: None,
             }
         }
     }

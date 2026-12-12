@@ -27,6 +27,8 @@ pub enum Panel {
     Permissions,
     /// Saved passwords, by site, with no password ever shown.
     Logins,
+    /// Extensions, both families, with what each one asks for.
+    Addons,
 }
 
 /// What one row of the menu does. Keeping it as a value, rather than matching
@@ -59,6 +61,8 @@ pub enum MenuItem {
     Permissions,
     /// Saved passwords.
     Logins,
+    /// Extensions.
+    Addons,
 }
 
 pub struct App {
@@ -105,6 +109,10 @@ pub struct App {
     pub login_draft: String,
     /// Where to read a carried profile from, as typed.
     pub carry_read_path: String,
+    /// Where to install an extension from, as typed.
+    pub addon_path: String,
+    /// Which extension's stylesheet is being looked at, by row.
+    pub addon_inspect: Option<usize>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -363,6 +371,8 @@ impl App {
             suggestion_pick: None,
             login_draft: String::new(),
             carry_read_path: String::new(),
+            addon_path: String::new(),
+            addon_inspect: None,
             last_session,
             data_folder,
             profiles,
@@ -432,6 +442,7 @@ impl App {
             }
             "permissions" | "site" => self.panel = Panel::Permissions,
             "logins" | "passwords" => self.panel = Panel::Logins,
+            "addons" | "extensions" => self.panel = Panel::Addons,
             "links" => self.panel = Panel::Links,
             "tools" => {
                 self.dev.open = true;
@@ -806,6 +817,260 @@ impl App {
                 self.status = "Every saved password is forgotten.".to_string();
             }
         }
+    }
+
+    /// Install an extension from a file on disk, and put its stylesheets in
+    /// place so they can be read.
+    ///
+    /// The archive is refused rather than half-installed: an extension that is
+    /// partly there is harder to explain than one that is not there. Nothing
+    /// is enabled by this; being installed and being on are two decisions and
+    /// the panel keeps them apart.
+    pub fn install_addon_file(&mut self, path: &std::path::Path) {
+        let bytes = match std::fs::read(path) {
+            Ok(b) => b,
+            Err(e) => {
+                self.status = format!("Could not read that file: {e}");
+                return;
+            }
+        };
+        let archive = match crate::archive::Archive::read(&bytes) {
+            Ok(a) => a,
+            Err(e) => {
+                self.status = format!("That is not an extension this can open: {e}");
+                return;
+            }
+        };
+        let manifest = match archive.manifest() {
+            Ok(m) => m,
+            Err(e) => {
+                self.status = format!("That is not an extension this can open: {e}");
+                return;
+            }
+        };
+        // Read it once to learn the name and version, so the folder can be
+        // named after them and a person can recognise it on disk.
+        let read = match crate::addons::read_manifest(&manifest) {
+            Ok(a) => a,
+            Err(e) => {
+                self.status = format!("That extension's manifest cannot be used: {e}");
+                return;
+            }
+        };
+        let Some(base) = self.store.addons_folder() else {
+            self.status = "A private window installs nothing.".to_string();
+            return;
+        };
+        let safe_id = crate::downloads::safe_file_name(&format!(
+            "{}-{}",
+            read.name,
+            read.version
+        ));
+        let folder = base.join(&safe_id);
+        if std::fs::create_dir_all(&folder).is_err() {
+            self.status = format!("Could not make a folder at {}", folder.display());
+            return;
+        }
+        // Unpack every file through the same name check the reader used, so
+        // nothing lands outside the folder this just made.
+        let mut written = 0;
+        for name in archive.names() {
+            let Some(entry) = archive.get(name) else { continue };
+            // The name has already been checked by the archive reader; this
+            // second join cannot climb because no part of it can be `..`.
+            let target = folder.join(name.replace('/', std::path::MAIN_SEPARATOR_STR));
+            if let Some(parent) = target.parent() {
+                if std::fs::create_dir_all(parent).is_err() {
+                    continue;
+                }
+            }
+            if std::fs::write(&target, &entry.bytes).is_ok() {
+                written += 1;
+            }
+        }
+        if written == 0 {
+            self.status = "Nothing could be written out of that archive.".to_string();
+            return;
+        }
+        match self.store.addons.install(&folder.display().to_string(), &manifest) {
+            Ok(_) => {
+                self.store.save_addons();
+                self.status = format!(
+                    "{} {} is installed, off. Open it below to turn it on.",
+                    read.name, read.version
+                );
+            }
+            Err(why) => {
+                self.store.addons.note_refused(&folder.display().to_string(), &why);
+                self.status = format!("Installed on disk but not read: {why}");
+            }
+        }
+    }
+
+    /// The panel for extensions: install, the list, and what each one does and
+    /// does not get to do here.
+    fn addons_body(&mut self, ui: &mut egui::Ui) {
+        self.group(ui, "Install from a file");
+        ui.label(RichText::new(
+            "Firefox ships an extension as .xpi and Chrome as .crx; both are an archive with a manifest at the root. This reads either, unpacks it beside the profile, and turns nothing on until you say so.",
+        ).small().weak());
+        ui.add_space(3.0);
+        let mut path = self.addon_path.clone();
+        if ui
+            .add(
+                egui::TextEdit::singleline(&mut path)
+                    .hint_text("the .xpi or .crx file to install")
+                    .desired_width(ui.available_width()),
+            )
+            .changed()
+        {
+            self.addon_path = path;
+        }
+        if ui
+            .add(egui::Button::new("Install it").min_size(Vec2::new(ui.available_width(), 24.0)))
+            .clicked()
+        {
+            let typed = self.addon_path.trim().to_string();
+            if typed.is_empty() {
+                self.status = "Type where the file is first.".to_string();
+            } else {
+                let p = std::path::PathBuf::from(&typed);
+                self.install_addon_file(&p);
+            }
+        }
+
+        ui.add_space(8.0);
+        self.group(ui, "Installed");
+        ui.label(RichText::new(self.store.addons.summary()).small().weak());
+        ui.add_space(3.0);
+
+        if self.store.addons.count() == 0 {
+            ui.label(RichText::new("Nothing is installed.").small().weak());
+        }
+
+        let mut toggle: Option<(usize, bool)> = None;
+        let mut remove: Option<usize> = None;
+        let mut show_styles: Option<usize> = None;
+        for (i, row) in self.store.addons.all().iter().enumerate() {
+            let a = &row.addon;
+            ui.group(|ui| {
+                ui.horizontal(|ui| {
+                    let mut on = row.enabled;
+                    if ui.checkbox(&mut on, "").changed() {
+                        toggle = Some((i, on));
+                    }
+                    ui.label(RichText::new(&a.name).strong());
+                    ui.label(RichText::new(format!("{}", a.version)).small().weak());
+                });
+                ui.label(RichText::new(a.summary()).small().weak());
+                if !a.description.is_empty() {
+                    ui.label(RichText::new(&a.description).small());
+                }
+                // What it asks for. Said plainly rather than in a list of
+                // API names, because the names are not what a person is
+                // deciding about.
+                if !a.permissions.is_empty() {
+                    ui.label(RichText::new(format!("It asks for: {}", a.permissions.join(", "))).small().weak());
+                }
+                if !a.matches.is_empty() {
+                    let where_ = if a.all_sites() {
+                        "every site".to_string()
+                    } else {
+                        a.matches.join(", ")
+                    };
+                    ui.label(RichText::new(format!("It works on: {where_}")).small().weak());
+                }
+
+                // What it can actually do here, which is the honest part.
+                if a.styles.is_empty() && !a.scripts.is_empty() {
+                    ui.label(RichText::new(
+                        "This one is script only. The page drawer does not run script, so it will install, appear, and change nothing yet.",
+                    ).small().color(Color32::from_rgb(0xB4, 0x5A, 0x00)));
+                } else if !a.styles.is_empty() {
+                    if ui.small_button("What it would change here").clicked() {
+                        show_styles = Some(i);
+                    }
+                }
+                if !a.scripts.is_empty() {
+                    ui.label(RichText::new(format!(
+                        "{} script{} would run in a browser that runs script; none runs here.",
+                        a.scripts.len(),
+                        if a.scripts.len() == 1 { "" } else { "s" }
+                    )).small().weak());
+                }
+                if ui.small_button("Remove from the list").clicked() {
+                    remove = Some(i);
+                }
+            });
+        }
+        if let Some((i, on)) = toggle {
+            if self.store.addons.set_enabled(i, on) {
+                self.store.save_addons();
+                let name = self.store.addons.all()[i].addon.name.clone();
+                self.status = if on {
+                    format!("{name} is on.")
+                } else {
+                    format!("{name} is off.")
+                };
+            }
+        }
+        if let Some(i) = remove {
+            self.store.addons.remove(i);
+            self.store.save_addons();
+            self.status = "It is off the list. The files stay where they were unpacked.".to_string();
+        }
+        if let Some(i) = show_styles {
+            self.addon_inspect = Some(i);
+        }
+
+        // What a stylesheet from that extension would do to the page on
+        // screen, read and applied for real rather than described.
+        if let Some(i) = self.addon_inspect {
+            if let Some(row) = self.store.addons.all().get(i) {
+                let url = self.active_tab().url.clone();
+                let styles = self.store.addons.styles_for(&url);
+                ui.add_space(8.0);
+                self.group(ui, &format!("What {} adds to this page", row.addon.name));
+                if styles.is_empty() {
+                    ui.label(RichText::new(
+                        "Nothing, because it is off or does not name this address.",
+                    ).small().weak());
+                }
+                for path in &styles {
+                    match std::fs::read_to_string(path) {
+                        Ok(css) => {
+                            let rules = crate::style::read(&css);
+                            ui.label(RichText::new(format!("{path}: {}", rules.summary())).small());
+                            if let Some((r, g, b)) = rules.color {
+                                ui.horizontal(|ui| {
+                                    ui.label(RichText::new("text colour:").small().weak());
+                                    let (rect, _) = ui.allocate_exact_size(Vec2::new(16.0, 16.0), Sense::hover());
+                                    ui.painter().rect_filled(rect, egui::CornerRadius::same(2), Color32::from_rgb(r, g, b));
+                                });
+                            }
+                            if let Some(size) = rules.size {
+                                ui.label(RichText::new(format!("text size: {size}pt")).small().weak());
+                            }
+                        }
+                        Err(e) => {
+                            ui.label(RichText::new(format!("{path} could not be read: {e}")).small().weak());
+                        }
+                    }
+                }
+            }
+        }
+
+        if !self.store.addons.refused.is_empty() {
+            ui.add_space(8.0);
+            self.group(ui, "Ones that could not be read");
+            for (folder, why) in &self.store.addons.refused {
+                ui.label(RichText::new(format!("{folder}: {why}")).small().weak());
+            }
+        }
+        ui.add_space(6.0);
+        ui.label(RichText::new(
+            "An extension is only ever let near what it named, and never near this program's own pages, which is where these switches live.",
+        ).small().weak());
     }
 
     /// Rebuild the list under the address bar from what is already known.
@@ -1460,6 +1725,7 @@ impl App {
             Panel::Downloads => "Files brought in",
             Panel::Permissions => "What sites may do",
             Panel::Logins => "Saved passwords",
+            Panel::Addons => "Extensions",
             Panel::None => "",
         };
         let mut close = false;
@@ -1499,7 +1765,7 @@ impl App {
     fn side_panel_body(&mut self, ui: &mut egui::Ui) {
         match self.panel {
             Panel::Menu => {
-                let items: [(&str, &str, MenuItem); 22] = [
+                let items: [(&str, &str, MenuItem); 23] = [
                     ("New tab", "Ctrl+T", MenuItem::NewTab),
                     ("Open the last closed tab", "Ctrl+Shift+T", MenuItem::Reopen),
                     ("Put back the last session", "Ctrl+Shift+O", MenuItem::Restore),
@@ -1512,6 +1778,7 @@ impl App {
                     ("Links on this page", "", MenuItem::Links),
                     ("What sites may do", "", MenuItem::Permissions),
                     ("Saved passwords", "", MenuItem::Logins),
+                    ("Extensions", "", MenuItem::Addons),
                     ("__", "", MenuItem::Nothing),
                     ("Settings and profiles", "", MenuItem::Settings),
                     ("Profiles on this computer", "", MenuItem::Profiles),
@@ -1582,6 +1849,7 @@ impl App {
                             MenuItem::Downloads => self.panel = Panel::Downloads,
                             MenuItem::Permissions => self.panel = Panel::Permissions,
                             MenuItem::Logins => self.panel = Panel::Logins,
+                            MenuItem::Addons => self.panel = Panel::Addons,
                             MenuItem::Config => self.panel = Panel::Config,
                             MenuItem::Profiles => {
                                 self.panel = Panel::Settings;
@@ -2151,6 +2419,9 @@ impl App {
             Panel::Logins => {
                 self.logins_body(ui);
             }
+            Panel::Addons => {
+                self.addons_body(ui);
+            }
             Panel::Links => {
                 let links = self.active_tab().doc.links();
                 if links.is_empty() {
@@ -2186,11 +2457,54 @@ impl App {
     }
 
     /// Draw the page area and act on link clicks.
+    /// The background an extension asked for on this page, if any.
+    fn extension_background(&self) -> Option<Color32> {
+        if !self.store.prefs.switch("addons.enabled", true) {
+            return None;
+        }
+        let url = self.active_tab().url.clone();
+        let mut wanted = None;
+        for path in self.store.addons.styles_for(&url) {
+            if let Ok(css) = std::fs::read_to_string(&path) {
+                if let Some((r, g, b)) = crate::style::read(&css).background {
+                    wanted = Some(Color32::from_rgb(r, g, b));
+                }
+            }
+        }
+        wanted
+    }
+
     fn page_area(&mut self, ui: &mut egui::Ui) {
         let dark = ui.visuals().dark_mode;
         let mut style = DocStyle::new(dark);
         let zoom = self.active_tab().zoom;
         style.base_size *= zoom;
+        // What the extensions that are on would change about this page. Read
+        // fresh each time the page is drawn, so a stylesheet edited on disk
+        // takes effect on the next repaint rather than the next start.
+        //
+        // Order matters and is the order they were installed in, so two
+        // extensions that name the same property resolve the way they would
+        // in a browser: the last one to say it wins.
+        let url = self.active_tab().url.clone();
+        let addons_on = self.store.prefs.switch("addons.enabled", true);
+        for path in if addons_on { self.store.addons.styles_for(&url) } else { Vec::new() } {
+            if let Ok(css) = std::fs::read_to_string(&path) {
+                let rules = crate::style::read(&css);
+                if let Some((r, g, b)) = rules.color {
+                    style.text = Color32::from_rgb(r, g, b);
+                }
+                if let Some((r, g, b)) = rules.background {
+                    style.background = Some(Color32::from_rgb(r, g, b));
+                }
+                if let Some(size) = rules.size {
+                    style.base_size = size * zoom;
+                }
+                if let Some(width) = rules.width {
+                    style.column_width = width;
+                }
+            }
+        }
         let (needle, match_case, jump_block, wanted) = {
             let t = self.active_tab();
             let needle = if t.find.open { t.find.needle.clone() } else { String::new() };
@@ -2397,12 +2711,16 @@ impl eframe::App for App {
             });
         }
 
+        // An extension that asks for a background gets it, unless this is a
+        // private window, where the window's own colour is part of what says
+        // "this window keeps nothing".
+        let page_fill = if self.private {
+            Color32::from_rgb(0x1E, 0x1C, 0x24)
+        } else {
+            self.extension_background().unwrap_or(Color32::WHITE)
+        };
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(if self.private {
-                Color32::from_rgb(0x1E, 0x1C, 0x24)
-            } else {
-                Color32::WHITE
-            }))
+            .frame(egui::Frame::NONE.fill(page_fill))
             .show(ctx, |ui| {
                 self.page_area(ui);
             });

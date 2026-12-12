@@ -30,6 +30,10 @@ It is not Firefox underneath, and it does not claim to be: the Gecko fork in
 | `permissions.rs` | What each site may do, decided once and remembered |
 | `suggest.rs` | What to offer under the address bar, from what is already here |
 | `window.rs` | Popup gate, and how an address is written |
+| `json.rs` | A JSON reader, because a manifest is JSON and there is no crate |
+| `archive.rs` | A zip reader, because an extension is a zip |
+| `addons.rs` | Firefox and Chrome manifests, one reader |
+| `style.rs` | The part of CSS that acts on drawn text |
 
 ## The menu, and what backs each item
 
@@ -45,6 +49,43 @@ It is not Firefox underneath, and it does not claim to be: the Gecko fork in
 - **Profiles on this computer** — add, switch, remove
 - **Every setting** — the full list, with a filter and a changed-only switch
 - **Tools for developers**, **What this program is**, **Keyboard shortcuts**
+
+## Extensions, both families
+
+Firefox ships a `.xpi` and Chrome a `.crx`; both are a zip with a
+`manifest.json` at the root. One reader handles either and says which it
+found:
+
+| | Firefox | Chrome |
+|---|---|---|
+| background | `background.scripts` | `background.service_worker` |
+| identified by | `browser_specific_settings.gecko.id` | version 3, `short_name` |
+| version 2 files | works | works — reported as "Firefox and Chrome" |
+
+Installing unpacks the archive beside the profile and turns **nothing** on.
+Being installed and being on are two decisions, and the panel keeps them
+apart. Every extension starts off and needs a person to tick it.
+
+**What can actually work here.** The reader turns a page into blocks of text
+and draws those; it does not run script. So an extension's JavaScript cannot
+do its job, and the panel says so for each one rather than letting it look
+installed and silently idle. What *can* work is the part that only changes
+how a page looks — `content_scripts[].css` — and that is applied for real:
+colour, size, width, line spacing, background, read through `style.rs` and
+handed to the drawer. A rule that describes a layout (`display: grid`,
+`position: sticky`) is counted and dropped, because half-applying a layout
+would read as broken rather than as plain.
+
+**Three things an archive cannot do:**
+
+- A file name that climbs out (`../`, an absolute path, a drive letter) is
+  **refused, not cleaned**. A silently renamed file is a file whose name in
+  the panel is a lie.
+- A size in the list that the data contradicts is refused before the bytes
+  are trusted, and an archive over ten megabytes is not read at all.
+- No pattern reaches `bwc://` or `about:` pages — including `<all_urls>`
+  and `*://*/*`. The switches that turn an extension off live on those
+  pages, so an extension that could reach them could turn itself back on.
 
 ## What the new parts decide
 
@@ -92,8 +133,8 @@ its bytes.
 ## Checks
 
 - `cargo build` — clean, no warnings
-- `--selftest` — 74 checks over the rules that matter, run without a window
-- 161 unit tests across sixteen modules
+- `--selftest` — 88 checks over the rules that matter, run without a window
+- 235 unit tests across twenty modules
 - `--screenshot <file.png>` — unchanged
 
 ## Bugs the checks caught
@@ -127,6 +168,17 @@ back:
 9. **Two borrow-checker errors in the new code**, both from reading a tab's
    field in place while asking `self` to do something with it. Both found by
    compiling rather than by reading.
+10. **`<all_urls>` reached the program's own pages.** The pattern matched
+    `bwc://settings` like any other address, so an extension could have
+    changed the page that holds the switch to turn it off. Found by a check
+    that asked what "every address" should mean.
+11. **`gap` was dropped in silence.** A stylesheet using only layout rules
+    said "nothing in it changes how text looks here" with no hint that three
+    rules had been read and left out. Now the count is part of the line.
+12. **A real archive found a real bug in my test rig, not in the code.** The
+    stand-in inflater returned zero bytes, so a `.xpi` "opened" and held
+    nothing. Rebuilt against the system zlib: both a Firefox `.xpi` and a
+    Chrome `.crx` now open, unpack, and apply end to end.
 
 ## Still open
 
@@ -141,3 +193,9 @@ back:
   reason: there is no script, so there is nothing to ask with.
 - A saved password is checked, not filled in; filling one in needs a form to
   fill, and the reader draws pages rather than forms.
+- An extension's script does not run, because there is no script engine.
+  The CSS part does. Adding a script engine is a separate body of work, not
+  a switch.
+- There is no file-picker dialog: a path is typed into a box. A picker is a
+  large thing to add for two boxes, and typing a path is what people do with
+  one file.

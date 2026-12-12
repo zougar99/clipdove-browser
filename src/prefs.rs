@@ -294,6 +294,10 @@ pub fn shipped() -> Prefs {
     p.register("privacy.save_passwords", true);
     p.register("privacy.block_popups", true);
 
+    // --- extensions ----------------------------------------------------
+    p.register("addons.enabled", true);
+    p.register("addons.allow_on_start", false);
+
     // --- search -------------------------------------------------------
     p.register("browser.search.engine", "DuckDuckGo");
     p.register("browser.search.private_engine", "DuckDuckGo");
