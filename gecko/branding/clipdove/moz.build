@@ -1,0 +1,14 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+# The two folders that carry our name and our pictures into the browser.
+DIRS += ["content", "locales"]
+
+DIST_SUBDIR = "browser"
+export("DIST_SUBDIR")
+
+# Picks up pref/firefox-branding.js, plus the icon files the platform wants
+# for each toolkit. The function name is Mozilla's; it only wires files up.
+include("../branding-common.mozbuild")
+FirefoxBranding()

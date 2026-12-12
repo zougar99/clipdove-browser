@@ -49,6 +49,86 @@ pub enum Block {
     Rule,
     /// A picture we can't draw, described by its alternative text.
     Picture(String),
+    /// A form, drawn as fields that can be typed into. There is no script to
+    /// act on what is typed, so the browser itself sends it: a `GET` form
+    /// becomes the address bar with the fields on the end, and a `POST` form
+    /// becomes a request with the fields in the body.
+    Form(Form),
+}
+
+/// One form on a page, and the fields inside it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Form {
+    /// Where it sends, already made absolute against the page's address.
+    pub action: String,
+    /// `get` or `post`, lower-cased. A form with no `method` sends `get`.
+    pub method: String,
+    pub fields: Vec<Field>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Field {
+    pub name: String,
+    /// The words beside the field, for a person to know what it wants.
+    pub label: String,
+    /// `text`, `password`, `hidden`, `submit`.
+    pub kind: String,
+    pub value: String,
+}
+
+impl Form {
+    pub fn is_post(&self) -> bool {
+        self.method.eq_ignore_ascii_case("post")
+    }
+
+    /// The address a `GET` form turns into: the action, with each field on the
+    /// end. A field with no name is dropped, because the site cannot read it.
+    pub fn get_address(&self) -> String {
+        let body = self.body();
+        if body.is_empty() {
+            return self.action.clone();
+        }
+        let sep = if self.action.contains('?') { '&' } else { '?' };
+        format!("{}{}{}", self.action, sep, body)
+    }
+
+    /// The fields, joined the way a form sends them.
+    pub fn body(&self) -> String {
+        self.fields
+            .iter()
+            .filter(|f| !f.name.is_empty() && f.kind != "submit")
+            .map(|f| format!("{}={}", escape(&f.name), escape(&f.value)))
+            .collect::<Vec<_>>()
+            .join("&")
+    }
+
+    /// Whether this form can be sent at all: it needs somewhere to go and
+    /// something to send.
+    pub fn is_sendable(&self) -> bool {
+        !self.action.is_empty()
+            && self
+                .fields
+                .iter()
+                .any(|f| !f.name.is_empty() && f.kind != "submit")
+    }
+}
+
+/// Percent-escape one field, the way a form does.
+///
+/// A space becomes `+`, not `%20`: that is what a form sends, and a site that
+/// is checking its own signature over the body will refuse `%20`.
+pub fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for b in text.bytes() {
+        match b {
+            b' ' => out.push('+'),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'*' => {
+                out.push(b as char)
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
 }
 
 impl Block {
@@ -65,6 +145,18 @@ impl Block {
             Block::Pre(t) => t.clone(),
             Block::Picture(t) => t.clone(),
             Block::Rule => String::new(),
+            Block::Form(f) => format!(
+                "{} {}",
+                f.fields
+                    .iter()
+                    .map(|x| x.label.clone())
+                    .filter(|l| !l.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                if f.is_post() { "(sent by post)" } else { "" }
+            )
+            .trim()
+            .to_string(),
             other => other
                 .spans()
                 .map(|s| s.iter().map(|x| x.text.as_str()).collect::<Vec<_>>().join(""))
@@ -87,30 +179,32 @@ impl Document {
         self.blocks.iter().map(|b| b.plain()).collect::<Vec<_>>().join(" ")
     }
 
-    /// Whole-word-count based match count used by the find bar.
+    /// How many times the needle appears, counted block by block.
+    ///
+    /// Counting per block, with the same rule `block_of_match` uses, is what
+    /// keeps "3 of 5" honest: a match is only counted if the window can
+    /// actually scroll to it. Counting over the whole joined text would add
+    /// matches that span two blocks and then cannot be pointed at, which is
+    /// how a find bar ends up saying there are five and jumping to three.
     pub fn count_matches(&self, needle: &str, match_case: bool) -> usize {
         if needle.is_empty() {
             return 0;
         }
-        let hay = self.plain_text();
-        let (hay, needle) = if match_case {
-            (hay, needle.to_string())
-        } else {
-            (hay.to_lowercase(), needle.to_lowercase())
-        };
-        let mut n = 0usize;
-        let mut from = 0usize;
-        while let Some(pos) = hay[from..].find(&needle) {
-            n += 1;
-            from += pos + needle.chars().count().max(1);
-            if from >= hay.len() {
-                break;
-            }
-        }
-        n
+        let needle_cmp = if match_case { needle.to_string() } else { needle.to_lowercase() };
+        self.blocks
+            .iter()
+            .map(|b| {
+                let plain = b.plain();
+                let hay = if match_case { plain } else { plain.to_lowercase() };
+                hay.matches(&needle_cmp).count()
+            })
+            .sum()
     }
 
     /// Which block holds the n-th match (so the window can scroll to it).
+    ///
+    /// Counted with the same rule as `count_matches`, so the two can never
+    /// disagree about how many matches there are.
     pub fn block_of_match(&self, needle: &str, n: usize, match_case: bool) -> Option<usize> {
         let needle_cmp = if match_case { needle.to_string() } else { needle.to_lowercase() };
         if needle_cmp.is_empty() {
@@ -119,7 +213,7 @@ impl Document {
         let mut seen = 0usize;
         for (i, b) in self.blocks.iter().enumerate() {
             let plain = b.plain();
-            let hay = if match_case { plain.clone() } else { plain.to_lowercase() };
+            let hay = if match_case { plain } else { plain.to_lowercase() };
             let hits = hay.matches(&needle_cmp).count();
             if hits == 0 {
                 continue;
@@ -209,4 +303,59 @@ fn split_keep_spaces(text: &str) -> Vec<&str> {
         parts.push(&text[start..]);
     }
     parts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn doc(title: &str) -> Document {
+        let html = format!(
+            "<html><head><title>{title}</title></head><body>{}</body></html>",
+            (0..40).map(|i| format!("<p>Paragraph number {i}.</p>")).collect::<String>()
+        );
+        crate::htmltext::parse(&html, "https://example.com/", "?").doc
+    }
+
+    #[test]
+    fn the_count_and_the_jump_agree() {
+        let d = doc("Long");
+        for needle in ["paragraph", "number 7", "no such words", "P"] {
+            let total = d.count_matches(needle, false);
+            // Every match the count claims must be reachable, and one past the
+            // end must not be.
+            for n in 0..total {
+                assert!(
+                    d.block_of_match(needle, n, false).is_some(),
+                    "{needle}: match {n} of {total} cannot be reached"
+                );
+            }
+            assert!(
+                d.block_of_match(needle, total, false).is_none(),
+                "{needle}: a match past the end of {total} was reachable"
+            );
+        }
+    }
+
+    #[test]
+    fn a_needle_with_wide_characters_is_counted_the_same_way_twice() {
+        // The old count advanced by characters while slicing by bytes, so a
+        // needle like this one could land mid-character and panic, or count a
+        // different number than the jump used.
+        let html = "<p>café au lait</p><p>café noir</p><p>un café</p>";
+        let d = crate::htmltext::parse(html, "https://example.com/", "?").doc;
+        assert_eq!(d.count_matches("café", true), 3);
+        assert_eq!(d.count_matches("café", false), 3);
+        for n in 0..3 {
+            assert!(d.block_of_match("café", n, true).is_some());
+        }
+        assert!(d.block_of_match("café", 3, true).is_none());
+    }
+
+    #[test]
+    fn an_empty_needle_finds_nothing() {
+        let d = doc("Long");
+        assert_eq!(d.count_matches("", false), 0);
+        assert!(d.block_of_match("", 0, false).is_none());
+    }
 }

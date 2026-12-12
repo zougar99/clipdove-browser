@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 120" width="420" height="120"
+     role="img" aria-label="ClipDove">
+  <title>ClipDove</title>
+  <text x="0" y="78" fill="context-fill light-dark(#0f766e, #7dd3c8)"
+        font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
+        font-size="62" font-weight="600" letter-spacing="-1">ClipDove</text>
+</svg>

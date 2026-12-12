@@ -1,6 +1,7 @@
 //! Places kept between runs: history, bookmarks and settings. They live in
 //! the program's own data folder, and a private window never writes them.
 
+use crate::prefs::{self, Prefs};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -52,10 +53,31 @@ pub struct Store {
     pub history: Vec<HistoryRow>,
     pub bookmarks: Vec<Bookmark>,
     pub settings: Settings,
+    /// The advanced settings, in the shape a browser keeps them. Written next
+    /// to the rest of the profile and read back on the next run.
+    pub prefs: Prefs,
+    /// Saved passwords, kept as fingerprints so the words are not in the file.
+    pub logins: crate::vault::Logins,
+    /// What each site is allowed to do, decided once and remembered.
+    pub permissions: crate::permissions::Permissions,
+    /// Installed extensions, read again from their folders on every start so
+    /// an edited extension is the one that runs.
+    pub addons: crate::addons::Addons,
+    /// The notes sites have left, handed back on the next request so a site
+    /// can remember a person between two pages.
+    pub cookies: crate::cookies::Jar,
     dir: Option<PathBuf>,
 }
 
-fn now_secs() -> u64 {
+impl Store {
+    /// The folder this profile lives in, when it keeps one. A private window
+    /// has none, which is how it writes nothing.
+    pub fn folder(&self) -> Option<&Path> {
+        self.dir.as_deref()
+    }
+}
+
+pub fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -65,11 +87,27 @@ fn now_secs() -> u64 {
 impl Store {
     pub fn load(dir: Option<PathBuf>) -> Store {
         let mut store = Store { dir, ..Default::default() };
+        store.prefs = prefs::shipped();
         if let Some(dir) = store.dir.clone() {
             std::fs::create_dir_all(&dir).ok();
             store.history = read_history(&dir.join("history.tsv"));
             store.bookmarks = read_bookmarks(&dir.join("bookmarks.tsv"));
             store.settings = read_settings(&dir.join("settings.tsv"));
+            if let Ok(text) = std::fs::read_to_string(dir.join("prefs.tsv")) {
+                store.prefs.load_text(&text);
+            }
+            if let Ok(text) = std::fs::read_to_string(dir.join("logins.tsv")) {
+                store.logins = crate::vault::Logins::from_text(&text);
+            }
+            if let Ok(text) = std::fs::read_to_string(dir.join("permissions.tsv")) {
+                store.permissions = crate::permissions::Permissions::from_text(&text);
+            }
+            if let Ok(text) = std::fs::read_to_string(dir.join("addons.tsv")) {
+                store.addons.load_text(&text);
+            }
+            if let Ok(text) = std::fs::read_to_string(dir.join("cookies.tsv")) {
+                store.cookies = crate::cookies::Jar::from_text(&text, now_secs());
+            }
         }
         if store.bookmarks.is_empty() {
             store.bookmarks = default_bookmarks();
@@ -79,9 +117,11 @@ impl Store {
 
     /// Record a visit. Private visits stay in this run's list only.
     pub fn add_visit(&mut self, url: &str, title: &str, private: bool) {
+        // The program's own pages are not places you visited. The old code
+        // said this in a comment and then recorded them anyway, because the
+        // branch was empty; now it actually returns.
         if url.starts_with("bwc://") && !url.contains("reader") {
-            // Keep the built-in pages out of the history, as a browser does
-            // with its own internal pages.
+            return;
         }
         self.history.insert(
             0,
@@ -127,6 +167,50 @@ impl Store {
     pub fn remove_bookmark(&mut self, url: &str) {
         self.bookmarks.retain(|b| b.url != url);
         self.save_bookmarks();
+    }
+
+    /// Write the advanced settings. A private window has no folder, so this
+    /// does nothing at all for it.
+    /// Write the saved passwords. Private windows have no folder, so they
+    /// write nothing and keep what they had in memory only.
+    pub fn save_logins(&self) {
+        let Some(dir) = &self.dir else { return };
+        let _ = std::fs::write(dir.join("logins.tsv"), self.logins.to_text());
+    }
+
+    /// Write what each site is allowed to do.
+    pub fn save_permissions(&self) {
+        let Some(dir) = &self.dir else { return };
+        let _ = std::fs::write(dir.join("permissions.tsv"), self.permissions.to_text());
+    }
+
+    /// Write the extension list. The manifests themselves are read from the
+    /// folders, so an extension that was edited is picked up next start.
+    /// Write the cookie jar, dropping what has already expired so the file
+    /// does not grow with notes nobody will read again.
+    pub fn save_cookies(&self) {
+        let Some(dir) = &self.dir else { return };
+        let mut jar = self.cookies.clone();
+        jar.sweep(now_secs());
+        let _ = std::fs::write(dir.join("cookies.tsv"), jar.to_text());
+    }
+
+    pub fn save_addons(&self) {
+        let Some(dir) = &self.dir else { return };
+        let _ = std::fs::write(dir.join("addons.tsv"), self.addons.to_text());
+    }
+
+    /// Where an extension folder is unpacked, beside the profile so a person
+    /// can find it.
+    pub fn addons_folder(&self) -> Option<std::path::PathBuf> {
+        let dir = self.dir.as_ref()?;
+        let folder = dir.parent().unwrap_or(dir).join("Addons");
+        Some(folder)
+    }
+
+    pub fn save_prefs(&self) {
+        let Some(dir) = &self.dir else { return };
+        let _ = std::fs::write(dir.join("prefs.tsv"), self.prefs.to_text());
     }
 
     pub fn save_settings(&self) {

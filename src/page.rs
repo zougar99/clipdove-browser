@@ -183,6 +183,31 @@ pub struct Loaded {
     pub took_ms: u128,
 }
 
+/// Whether this address may reach the machine and the network it runs on.
+///
+/// A page never gets to: the only way in is a person typing the address. This
+/// is the decision the app makes before asking the loader for anything, and it
+/// is passed down rather than guessed at lower layers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// A public site: anything that resolves inside is refused.
+    Public,
+    /// A machine the person named themselves.
+    Local,
+}
+
+impl Reach {
+    /// Decide from what was typed: `true` when the address is plainly this
+    /// machine or this network, which is the only case a person means it.
+    pub fn from_typed_address(url: &str) -> Reach {
+        if crate::safety::is_local(url) {
+            Reach::Local
+        } else {
+            Reach::Public
+        }
+    }
+}
+
 impl Loader {
     pub fn new() -> Loader {
         let (tx, rx) = channel();
@@ -191,11 +216,57 @@ impl Loader {
 
     /// Ask for one address. The work happens on its own thread so the window
     /// keeps drawing; the answer is collected by `drain`.
-    pub fn request(&self, tab_id: u64, request_id: u64, url: String) {
+    ///
+    /// The timeout and the redirect limit come from the person's settings, so
+    /// changing them in the settings page changes what actually happens.
+    pub fn request(
+        &self,
+        tab_id: u64,
+        request_id: u64,
+        url: String,
+        reach: Reach,
+        timeout_secs: u64,
+        redirects_allowed: usize,
+    ) {
+        self.request_asking(
+            tab_id,
+            request_id,
+            url,
+            reach,
+            timeout_secs,
+            redirects_allowed,
+            net::Method::Get,
+            None,
+        );
+    }
+
+    /// Ask for an address with a method and the person's cookie header.
+    ///
+    /// The header is built here, on the window's thread, and handed over as a
+    /// finished string: a worker that reached into the jar could read it while
+    /// the window was writing to it.
+    pub fn request_asking(
+        &self,
+        tab_id: u64,
+        request_id: u64,
+        url: String,
+        reach: Reach,
+        timeout_secs: u64,
+        redirects_allowed: usize,
+        method: net::Method,
+        cookie_header: Option<String>,
+    ) {
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let started = std::time::Instant::now();
-            let outcome = net::fetch(&url, 20);
+            let request = net::Ask {
+                method,
+                cookie_header,
+                timeout_secs,
+                allow_local: reach == Reach::Local,
+                redirects_allowed,
+            };
+            let outcome = net::ask(&url, &request);
             let took_ms = started.elapsed().as_millis();
             let _ = tx.send(Loaded { tab_id, request_id, url, outcome, took_ms });
         });
@@ -326,34 +397,30 @@ fn about_page() -> Document {
 }
 
 fn help_page() -> Document {
+    // Every row comes from `keys::TABLE`, which is the same table the window
+    // reads its shortcuts from. Written out by hand, this page listed a
+    // `Ctrl+Tab` and an `F5` the program did not have - a help page that
+    // promises a key is worse than no help page.
     let mut blocks = vec![Block::Heading(1, vec![Span::text("Keyboard shortcuts")])];
-    for (keys, what) in [
-        ("Ctrl+T", "a new tab"),
-        ("Ctrl+Shift+T", "open the last closed tab again"),
-        ("Ctrl+W", "close this tab"),
-        ("Ctrl+L", "jump to the address bar"),
-        ("Ctrl+R  or  F5", "reload this page"),
-        ("Ctrl+F", "find words on this page"),
-        ("Ctrl+D", "keep this page, or stop keeping it"),
-        ("Ctrl+H", "everything visited"),
-        ("Ctrl+B", "everything kept"),
-        ("Alt+Left  /  Alt+Right", "back and forward"),
-        ("Ctrl+Plus  /  Ctrl+Minus  /  Ctrl+0", "bigger, smaller, normal text"),
-        ("Ctrl+Shift+I  or  F12", "tools for developers"),
-        ("Esc", "close the find bar or a side panel"),
-    ] {
+    for row in crate::keys::TABLE {
         blocks.push(Block::Item {
             marker: "•".to_string(),
-            spans: vec![Span::bold(format!("{keys}  ")), Span::text(format!("- {what}"))],
+            spans: vec![
+                Span::bold(format!("{}  ", row.keys)),
+                Span::text(format!("- {}", row.what)),
+            ],
             depth: 0,
         });
     }
     blocks.push(Block::Rule);
     blocks.push(Block::Paragraph(vec![Span::text(
-        "In the address bar, pressing Enter opens what you typed. If what you typed has no dots and isn't an address, it's sent to your search engine.",
+        "In the address bar, pressing Enter opens what you typed. If what you typed is not an address, it is sent to your search engine instead.",
     )]));
     blocks.push(Block::Paragraph(vec![Span::text(
-        "A link opens in a new tab with Ctrl+click or a middle-click.",
+        "A link opens in a new tab with Ctrl+click or a middle-click. A tab closes with a middle-click on it.",
+    )]));
+    blocks.push(Block::Paragraph(vec![Span::text(
+        "There is no shortcut for what this program does not have: no Ctrl+P, because there is no printing; no Ctrl+S, because there is no saving a page; no Ctrl+U, because there is no view-source.",
     )]));
     Document { title: "Keyboard shortcuts".to_string(), url: "bwc://help".to_string(), blocks, notice: None }
 }
