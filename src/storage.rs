@@ -56,6 +56,10 @@ pub struct Store {
     /// The advanced settings, in the shape a browser keeps them. Written next
     /// to the rest of the profile and read back on the next run.
     pub prefs: Prefs,
+    /// Saved passwords, kept as fingerprints so the words are not in the file.
+    pub logins: crate::vault::Logins,
+    /// What each site is allowed to do, decided once and remembered.
+    pub permissions: crate::permissions::Permissions,
     dir: Option<PathBuf>,
 }
 
@@ -85,6 +89,12 @@ impl Store {
             store.settings = read_settings(&dir.join("settings.tsv"));
             if let Ok(text) = std::fs::read_to_string(dir.join("prefs.tsv")) {
                 store.prefs.load_text(&text);
+            }
+            if let Ok(text) = std::fs::read_to_string(dir.join("logins.tsv")) {
+                store.logins = crate::vault::Logins::from_text(&text);
+            }
+            if let Ok(text) = std::fs::read_to_string(dir.join("permissions.tsv")) {
+                store.permissions = crate::permissions::Permissions::from_text(&text);
             }
         }
         if store.bookmarks.is_empty() {
@@ -149,6 +159,19 @@ impl Store {
 
     /// Write the advanced settings. A private window has no folder, so this
     /// does nothing at all for it.
+    /// Write the saved passwords. Private windows have no folder, so they
+    /// write nothing and keep what they had in memory only.
+    pub fn save_logins(&self) {
+        let Some(dir) = &self.dir else { return };
+        let _ = std::fs::write(dir.join("logins.tsv"), self.logins.to_text());
+    }
+
+    /// Write what each site is allowed to do.
+    pub fn save_permissions(&self) {
+        let Some(dir) = &self.dir else { return };
+        let _ = std::fs::write(dir.join("permissions.tsv"), self.permissions.to_text());
+    }
+
     pub fn save_prefs(&self) {
         let Some(dir) = &self.dir else { return };
         let _ = std::fs::write(dir.join("prefs.tsv"), self.prefs.to_text());

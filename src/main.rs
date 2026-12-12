@@ -20,10 +20,15 @@ mod page;
 mod portable;
 mod prefs;
 mod reader;
+mod permissions;
 mod safety;
 mod session;
 mod storage;
+mod suggest;
+mod tracking;
 mod ui_doc;
+mod vault;
+mod window;
 
 use eframe::egui;
 
@@ -487,6 +492,156 @@ fn main() -> eframe::Result<()> {
             "a download whose size was never stated does not pretend to be done",
             list.rows()[unknown].progress() == 0.0,
             format!("{}", list.rows()[unknown].progress()),
+        );
+
+        // 18. A third party cannot follow a person from site to site.
+        let mut roll = tracking::Roll::new();
+        check(
+            "a known tracker is refused",
+            roll.judge("news.example", "ads.doubleclick.net", true)
+                == tracking::Verdict::KnownTracker,
+            "it was let through".to_string(),
+        );
+        check(
+            "the page's own site is never a third party",
+            roll.judge("example.com", "cdn.example.com", true) == tracking::Verdict::Allowed,
+            "a page was blocked from itself".to_string(),
+        );
+        check(
+            "a name that only ends with the letters is a different site",
+            !tracking::is_known_tracker("notdoubleclick.net")
+                && tracking::is_known_tracker("ads.doubleclick.net"),
+            "the name was matched by its tail alone".to_string(),
+        );
+        check(
+            "an address hidden in front of a name is noticed",
+            tracking::disguised_name("1.2.3.4.example.com")
+                && !tracking::disguised_name("example.com"),
+            "the disguise was not seen".to_string(),
+        );
+        // A third party that turns up everywhere is caught without a list.
+        let mut everywhere = tracking::Roll::new();
+        let mut caught = false;
+        for i in 0..=tracking::CROSS_SITE_LIMIT {
+            let site = format!("s{i}.example");
+            if everywhere.judge(&site, "metrics.example.net", true) == tracking::Verdict::CrossSite {
+                caught = true;
+            }
+        }
+        check("a third party on every site is refused", caught, "it never tripped".to_string());
+
+        // 19. A saved password cannot be read back out of the file.
+        let mut logins = vault::Logins::new();
+        logins.remember("https://example.com/login", "Sam", "correct horse");
+        check(
+            "a saved password is not in the file",
+            !logins.to_text().contains("correct horse"),
+            logins.to_text(),
+        );
+        check(
+            "a saved password can still be checked",
+            logins.get("example.com").map(|l| l.accepts("correct horse")) == Some(true)
+                && logins.get("example.com").map(|l| l.accepts("wrong")) == Some(false),
+            "checking does not work".to_string(),
+        );
+        check(
+            "the same password on two sites does not store the same number",
+            {
+                let mut l = vault::Logins::new();
+                l.remember("a.example", "", "same");
+                l.remember("b.example", "", "same");
+                // Each line is site, label, salt, digest. Two identical
+                // passwords must still give two different digests, or one
+                // stolen line would test against every site at once.
+                let text = l.to_text();
+                let lines: Vec<&str> = text.lines().skip(1).collect();
+                let digest = |line: &str| line.split('\t').nth(3).unwrap_or("").to_string();
+                lines.len() == 2 && digest(lines[0]) != digest(lines[1])
+            },
+            "two sites stored the same value".to_string(),
+        );
+
+        // 20. A site is allowed nothing until it is asked.
+        let mut perms = permissions::Permissions::new();
+        check(
+            "no site is allowed anything before it is asked",
+            permissions::Ask::ALL
+                .into_iter()
+                .all(|a| perms.decide("example.com", a) == permissions::Allow::Ask),
+            "something was granted or refused by default".to_string(),
+        );
+        perms.set("example.com", permissions::Ask::Camera, permissions::Allow::Yes);
+        check(
+            "an answer is remembered for that site and kind only",
+            perms.allowed("example.com", permissions::Ask::Camera)
+                && perms.needs_asking("example.com", permissions::Ask::Microphone)
+                && perms.needs_asking("other.example", permissions::Ask::Camera),
+            "the answer spread".to_string(),
+        );
+        check(
+            "the decisions survive being written and read",
+            {
+                let back = permissions::Permissions::from_text(&perms.to_text());
+                back.allowed("example.com", permissions::Ask::Camera)
+                    && back.sites().len() == 1
+            },
+            "they did not come back".to_string(),
+        );
+
+        // 21. What is offered under the address bar comes from this computer.
+        let mut known = suggest::Known::new();
+        known.keep("Rust", "https://www.rust-lang.org/");
+        known.visit("https://example.com/", "Example", 1);
+        known.visit("https://github.com/", "GitHub", 9);
+        let offered = suggest::suggest(&known, "rust", 8);
+        check(
+            "a kept page is offered when its name is typed",
+            offered.iter().any(|s| s.url.contains("rust-lang.org")),
+            format!("{offered:?}"),
+        );
+        check(
+            "nothing is offered for nothing typed",
+            suggest::suggest(&known, "", 8).is_empty(),
+            "an empty box offered rows".to_string(),
+        );
+        check(
+            "a page with no address is never offered",
+            {
+                let mut k = suggest::Known::new();
+                k.keep("Empty", "");
+                suggest::suggest(&k, "empty", 8).iter().all(|s| !s.url.is_empty())
+            },
+            "a row with nowhere to go was offered".to_string(),
+        );
+
+        // 22. A page cannot open windows at will, and an address says where it goes.
+        let mut gate = window::Gate::new();
+        check(
+            "the first window from a click is allowed and the second is not",
+            gate.ask(true, false) == window::Popup::Allowed
+                && gate.ask(true, false) == window::Popup::TooMany,
+            "the count is wrong".to_string(),
+        );
+        check(
+            "a window with nobody waiting is refused",
+            window::Gate::new().ask(false, false) == window::Popup::NotFromClick,
+            "it was allowed".to_string(),
+        );
+        check(
+            "a site under a country ending keeps its whole name",
+            window::showing("https://www.example.co.uk/a").main == "example.co.uk/a",
+            window::showing("https://www.example.co.uk/a").main,
+        );
+        check(
+            "a chain in front of a name is flagged",
+            window::showing("https://example.com.login.secure.example.net/a").suspicious
+                && !window::showing("https://www.example.com/a").suspicious,
+            "the flag is wrong".to_string(),
+        );
+        check(
+            "a name and password in front of a site is not shown",
+            !window::showing("https://user:pass@example.com/a").main.contains("pass"),
+            "the password was shown".to_string(),
         );
 
         println!();

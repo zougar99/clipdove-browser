@@ -23,6 +23,10 @@ pub enum Panel {
     Config,
     /// Files being brought in, and the ones already here.
     Downloads,
+    /// What each site is allowed to do, and who has been asking for what.
+    Permissions,
+    /// Saved passwords, by site, with no password ever shown.
+    Logins,
 }
 
 /// What one row of the menu does. Keeping it as a value, rather than matching
@@ -51,6 +55,10 @@ pub enum MenuItem {
     Downloads,
     /// All the profiles on this computer.
     Profiles,
+    /// What sites may do.
+    Permissions,
+    /// Saved passwords.
+    Logins,
 }
 
 pub struct App {
@@ -85,6 +93,18 @@ pub struct App {
     /// Set once the offer to put back the last session has been used or waved
     /// away, so it does not keep asking within one run.
     pub session_offer_done: bool,
+    /// Who has been asking for what across sites this run.
+    pub trackers: crate::tracking::Roll,
+    /// What each site may open a window for.
+    pub popups: crate::window::Gate,
+    /// The suggestions under the address bar, and which one is highlighted.
+    pub suggestions: Vec<crate::suggest::Suggestion>,
+    pub suggestion_pick: Option<usize>,
+    /// What has been typed into the "remember this password" box, held here so
+    /// it is never written anywhere by accident.
+    pub login_draft: String,
+    /// Where to read a carried profile from, as typed.
+    pub carry_read_path: String,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -337,6 +357,12 @@ impl App {
             settings_tab: SettingsTab::General,
             downloads: crate::downloads::Downloads::new(),
             session_offer_done: false,
+            trackers: crate::tracking::Roll::new(),
+            popups: crate::window::Gate::new(),
+            suggestions: Vec::new(),
+            suggestion_pick: None,
+            login_draft: String::new(),
+            carry_read_path: String::new(),
             last_session,
             data_folder,
             profiles,
@@ -404,6 +430,8 @@ impl App {
                 self.panel = Panel::Settings;
                 self.settings_tab = SettingsTab::Reading;
             }
+            "permissions" | "site" => self.panel = Panel::Permissions,
+            "logins" | "passwords" => self.panel = Panel::Logins,
             "links" => self.panel = Panel::Links,
             "tools" => {
                 self.dev.open = true;
@@ -419,6 +447,36 @@ impl App {
 
     pub fn active_tab_mut(&mut self) -> &mut Tab {
         &mut self.tabs[self.active]
+    }
+
+    /// A link on the page asking for a window of its own.
+    ///
+    /// Every request goes through the gate, so a page that opens one window
+    /// when clicked and eleven when loaded looks the same to the person:
+    /// the first is a new tab, the rest are refused and counted. A private
+    /// window opens nothing extra at all, and says so rather than appearing
+    /// to have worked.
+    pub fn open_window(&mut self, url: &str, from_click: bool) {
+        let block = !self.private
+            && self.store.prefs.switch("privacy.block_popups", true);
+        if block {
+            let verdict = self.popups.ask(from_click, self.private);
+            if verdict.refused() {
+                self.status = format!("A window was not opened: {}.", verdict.word());
+                return;
+            }
+        } else if self.private {
+            // Even with the setting off, a private window is one window.
+            let verdict = self.popups.ask(from_click, true);
+            if verdict.refused() {
+                self.status = "A private window does not open extra windows.".to_string();
+                return;
+            }
+        }
+        // A popup that came from a link on another site is a normal tab here:
+        // this program has one window, and a second one would be a second
+        // copy of everything. The gate above is what actually protects.
+        self.new_tab(url);
     }
 
     pub fn new_tab(&mut self, url: &str) {
@@ -501,6 +559,9 @@ impl App {
             return;
         }
 
+        // Leaving a page clears its window count, so the next page gets the
+        // same allowance rather than inheriting the last one's.
+        self.popups.reset();
         let request_id = self.next_request_id;
         self.next_request_id += 1;
         let tab = &mut self.tabs[index];
@@ -520,6 +581,17 @@ impl App {
         // Whether this address may reach the machine it runs on. Only an
         // address the person typed can; a link followed from a page cannot.
         let reach = page::Reach::from_typed_address(&url);
+        // Is this a request a third party would use to follow the person?
+        // The check runs here, once, before anything goes out, so a refusal
+        // costs nothing on the network.
+        let blocked = self.blocked_request(&url);
+        if let Some(reason) = blocked {
+            let tab = &mut self.tabs[index];
+            tab.loading = false;
+            tab.error = Some(format!("{reason}. Nothing was sent."));
+            return;
+        }
+
         // The limits the person set, so the settings page and the network
         // layer cannot disagree about how patient a fetch is.
         let timeout = crate::prefs::number_bounded(&self.store.prefs, "network.timeout_seconds", 20)
@@ -527,6 +599,278 @@ impl App {
         let redirects = crate::prefs::number_bounded(&self.store.prefs, "network.redirects_allowed", 6)
             .clamp(0, 20) as usize;
         self.loader.request(self.tabs[index].id, request_id, url, reach, timeout, redirects);
+    }
+
+    /// The panel for what sites may do: the current site's switches, then
+    /// every site that has a decision, then the trackers seen this run.
+    ///
+    /// It is drawn as switches rather than a table of words because the
+    /// question a person has here is "may this site do that?", and the
+    /// answer should be one click away rather than buried in a list.
+    fn permissions_body(&mut self, ui: &mut egui::Ui) {
+        let site = crate::vault::bare_site(&self.active_tab().url);
+        if site.is_empty() {
+            ui.label("This page has no site to ask about.");
+        } else {
+            self.group(ui, &format!("This page: {site}"));
+            ui.label(RichText::new(
+                "Each of these is asked once. Nothing is allowed until you say so.",
+            ).small().weak());
+            ui.add_space(3.0);
+            let mut change: Option<(crate::permissions::Ask, crate::permissions::Allow)> = None;
+            for ask in crate::permissions::Ask::ALL {
+                let current = self.store.permissions.decide(&site, ask);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(ask.name()).small());
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        // Right to left, so the buttons read the other way
+                        // round: blocked, ask, allowed.
+                        if ui
+                            .selectable_label(current == crate::permissions::Allow::No, "no")
+                            .clicked()
+                        {
+                            change = Some((ask, crate::permissions::Allow::No));
+                        }
+                        if ui
+                            .selectable_label(current == crate::permissions::Allow::Ask, "ask")
+                            .clicked()
+                        {
+                            change = Some((ask, crate::permissions::Allow::Ask));
+                        }
+                        if ui
+                            .selectable_label(current == crate::permissions::Allow::Yes, "yes")
+                            .clicked()
+                        {
+                            change = Some((ask, crate::permissions::Allow::Yes));
+                        }
+                    });
+                });
+            }
+            if let Some((ask, allow)) = change {
+                self.store.permissions.set(&site, ask, allow);
+                self.store.save_permissions();
+                self.status = format!("{} for {site}: {}", ask.name(), allow.word());
+            }
+            let anything_decided = crate::permissions::Ask::ALL
+                .into_iter()
+                .any(|a| self.store.permissions.decide(&site, a) != crate::permissions::Allow::Ask);
+            if anything_decided {
+                ui.add_space(4.0);
+                if ui.button("Forget everything about this site").clicked() {
+                    self.store.permissions.forget_site(&site);
+                    self.store.save_permissions();
+                    self.status = format!("Everything about {site} is forgotten.");
+                }
+            }
+        }
+
+        ui.add_space(8.0);
+        self.group(ui, "Sites with a decision");
+        ui.label(RichText::new(self.store.permissions.summary()).small().weak());
+        let sites: Vec<String> = self
+            .store
+            .permissions
+            .sites()
+            .into_iter()
+            .map(|s| s.to_string())
+            .collect();
+        if sites.is_empty() {
+            ui.label(RichText::new("None yet. Answers you give above show up here.").small().weak());
+        }
+        let mut forget: Option<String> = None;
+        for s in &sites {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(s).small());
+                let decided = self.store.permissions.decided_for(s);
+                let words: Vec<String> = decided
+                    .iter()
+                    .map(|(a, v)| format!("{}: {}", a.name(), v.word()))
+                    .collect();
+                ui.label(RichText::new(words.join(", ")).small().weak());
+                if ui.small_button("forget").clicked() {
+                    forget = Some(s.clone());
+                }
+            });
+        }
+        if let Some(s) = forget {
+            self.store.permissions.forget_site(&s);
+            self.store.save_permissions();
+            self.status = format!("Everything about {s} is forgotten.");
+        }
+
+        ui.add_space(8.0);
+        self.group(ui, "Who has been asking this run");
+        ui.label(RichText::new(self.trackers.summary()).small().weak());
+        ui.add_space(3.0);
+        let thirds = self.trackers.third_parties();
+        if thirds.is_empty() {
+            ui.label(RichText::new(
+                "No third party has asked for anything since the program started.",
+            ).small().weak());
+        } else {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                for (host, sites) in thirds.iter().take(40) {
+                    let why = if crate::tracking::is_known_tracker(host) {
+                        "on the known list"
+                    } else if crate::tracking::disguised_name(host) {
+                        "an address pretending to be a name"
+                    } else if *sites > crate::tracking::CROSS_SITE_LIMIT {
+                        "follows you from site to site"
+                    } else {
+                        "a third party"
+                    };
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(host).small());
+                        ui.label(
+                            RichText::new(format!("{sites} sites · {why}")).small().weak(),
+                        );
+                    });
+                }
+            });
+        }
+    }
+
+    /// The panel for saved passwords. It shows which sites have one, never the
+    /// password itself, and cannot show one even if asked.
+    fn logins_body(&mut self, ui: &mut egui::Ui) {
+        self.group(ui, "Saved passwords");
+        ui.label(RichText::new(
+            "A saved password is kept as a fingerprint, not as the word. That is enough to check one you type and not enough to read one back, so this list can never show a password - not to you, and not to anything that reads the file.",
+        ).small().weak());
+        ui.add_space(4.0);
+        ui.label(RichText::new(self.store.logins.summary()).small());
+        ui.add_space(3.0);
+
+        let site = crate::vault::bare_site(&self.active_tab().url);
+        if !site.is_empty() && !self.store.logins.has(&site) {
+            // Offer to save one for the page on screen, which is the only
+            // moment a password is in hand.
+            ui.group(|ui| {
+                ui.label(RichText::new(format!("Nothing saved for {site}.")).small());
+                let mut word = self.login_draft.clone();
+                ui.add(
+                    egui::TextEdit::singleline(&mut word)
+                        .hint_text("a password to remember")
+                        .desired_width(ui.available_width()),
+                );
+                if word != self.login_draft {
+                    self.login_draft = word.clone();
+                }
+                if ui
+                    .add(egui::Button::new("Save it").min_size(Vec2::new(ui.available_width(), 22.0)))
+                    .clicked()
+                {
+                    if self.store.logins.remember(&site, "", &self.login_draft) {
+                        self.store.save_logins();
+                        self.status = format!("A fingerprint of that password is saved for {site}.");
+                        self.login_draft.clear();
+                    } else {
+                        self.status = "That password cannot be saved: it is empty.".to_string();
+                    }
+                }
+            });
+            ui.add_space(4.0);
+        }
+
+        let sites: Vec<String> = self
+            .store
+            .logins
+            .sites()
+            .into_iter()
+            .map(|s| s.to_string())
+            .collect();
+        if sites.is_empty() {
+            ui.label(RichText::new("No site has a saved password.").small().weak());
+        }
+        let mut forget: Option<String> = None;
+        for s in &sites {
+            ui.horizontal(|ui| {
+                let here = s == &site;
+                let label = if here { format!("{s}  (this page)") } else { s.clone() };
+                ui.label(RichText::new(label).small());
+                if ui.small_button("forget").clicked() {
+                    forget = Some(s.clone());
+                }
+            });
+        }
+        if let Some(s) = forget {
+            self.store.logins.forget(&s);
+            self.store.save_logins();
+            self.status = format!("The saved password for {s} is forgotten.");
+        }
+        if !sites.is_empty() {
+            ui.add_space(6.0);
+            if ui.button("Forget every saved password").clicked() {
+                self.store.logins.forget_all();
+                self.store.save_logins();
+                self.status = "Every saved password is forgotten.".to_string();
+            }
+        }
+    }
+
+    /// Rebuild the list under the address bar from what is already known.
+    ///
+    /// Nothing here reaches the network. A half-typed word cannot become a
+    /// search until Enter is pressed, which is what keeps a suggestion list
+    /// from also being a log of everything somebody started to type.
+    fn refill_suggestions(&mut self, typed: &str) {
+        if self.looks_like_address(typed) {
+            // An address is already an answer; a list of guesses under it is
+            // noise.
+            self.suggestions.clear();
+            self.suggestion_pick = None;
+            return;
+        }
+        let mut known = crate::suggest::Known::new();
+        known.here(&self.tabs[self.active].url);
+        for b in &self.store.bookmarks {
+            known.keep(&b.title, &b.url);
+        }
+        // One row per address, with how many times it was visited, so a site
+        // somebody uses daily comes before one they saw once.
+        let mut counts: Vec<(String, String, u32)> = Vec::new();
+        for h in &self.store.history {
+            if let Some(row) = counts.iter_mut().find(|(u, _, _)| u == &h.url) {
+                row.2 += 1;
+            } else {
+                counts.push((h.url.clone(), h.title.clone(), 1));
+            }
+        }
+        for (url, title, times) in counts {
+            known.visit(&url, &title, times);
+        }
+        let most = crate::prefs::number_bounded(
+            &self.store.prefs,
+            "browser.address.suggestions",
+            6,
+        )
+        .clamp(0, 20) as usize;
+        self.suggestions = crate::suggest::suggest(&known, typed, most);
+        self.suggestion_pick = None;
+    }
+
+    /// Whether this request should be refused before it goes out, and why.
+    ///
+    /// The page on screen is the one making the request, so its own site is
+    /// what a third party is measured against. A private window turns the
+    /// whole check off, because there is no history to follow there and
+    /// refusing requests would only make pages look broken.
+    fn blocked_request(&mut self, target: &str) -> Option<String> {
+        let enabled = !self.private
+            && self.store.prefs.switch("privacy.block_trackers", true);
+        if !enabled {
+            return None;
+        }
+        let page_site = crate::vault::bare_site(&self.tabs[self.active].url);
+        if page_site.is_empty() || crate::vault::bare_site(target).is_empty() {
+            return None;
+        }
+        let verdict = self.trackers.judge(&page_site, target, true);
+        if verdict.blocked() {
+            Some(format!("{} was refused: {}", crate::vault::bare_site(target), verdict.word()))
+        } else {
+            None
+        }
     }
 
     /// Whether something typed looks like an address rather than words to
@@ -925,17 +1269,73 @@ impl App {
             );
             if response.changed() {
                 self.active_tab_mut().editable_url = text.clone();
+                // Refill the list as they type. Nothing is fetched: every
+                // row comes from what is already on this computer.
+                self.refill_suggestions(&text);
             }
             if self.focus_address {
                 response.request_focus();
                 self.focus_address = false;
             }
+            // Up and down move through the list; Enter takes the highlighted
+            // row instead of what was typed, which is the point of a list.
+            if !self.suggestions.is_empty() {
+                if ui.input(|i| i.key_pressed(Key::ArrowDown)) {
+                    self.suggestion_pick =
+                        crate::suggest::step(self.suggestion_pick, self.suggestions.len(), true);
+                }
+                if ui.input(|i| i.key_pressed(Key::ArrowUp)) {
+                    self.suggestion_pick =
+                        crate::suggest::step(self.suggestion_pick, self.suggestions.len(), false);
+                }
+            }
             if response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                let chosen = self
+                    .suggestion_pick
+                    .and_then(|i| self.suggestions.get(i))
+                    .map(|s| s.url.clone())
+                    .unwrap_or_else(|| text.clone());
+                self.suggestions.clear();
+                self.suggestion_pick = None;
                 let a = self.active;
-                self.navigate(a, text.clone(), true);
+                self.navigate(a, chosen, true);
             }
             if response.gained_focus() {
                 self.tabs[self.active].editable_url = self.tabs[self.active].url.clone();
+                // Copied out first: filling the list needs `self` mutably, so
+                // reading the field in place would borrow it twice.
+                let typed = self.tabs[self.active].editable_url.clone();
+                self.refill_suggestions(&typed);
+            }
+
+            // The rows under the bar. Drawn here rather than in a floating
+            // box so the list cannot cover the page or steal a click meant
+            // for it: a click on a row is a click on that row.
+            if !self.suggestions.is_empty() {
+                let mut take: Option<String> = None;
+                let mut close = false;
+                for (i, sug) in self.suggestions.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        let picked = self.suggestion_pick == Some(i);
+                        let line = format!("{}   ·   {}", sug.title, sug.url);
+                        if ui.selectable_label(picked, RichText::new(line).small()).clicked() {
+                            take = Some(sug.url.clone());
+                        }
+                        ui.label(RichText::new(sug.from.label()).small().weak());
+                        if picked && ui.small_button("✕").clicked() {
+                            close = true;
+                        }
+                    });
+                }
+                if let Some(url) = take {
+                    self.suggestions.clear();
+                    self.suggestion_pick = None;
+                    let a = self.active;
+                    self.navigate(a, url, true);
+                } else if close {
+                    self.suggestions.clear();
+                    self.suggestion_pick = None;
+                }
             }
 
             if ui.button("Find").on_hover_text("Find words on this page (Ctrl+F)").clicked() {
@@ -1058,6 +1458,8 @@ impl App {
             Panel::Tools => "Tools for developers",
             Panel::Config => "Every setting",
             Panel::Downloads => "Files brought in",
+            Panel::Permissions => "What sites may do",
+            Panel::Logins => "Saved passwords",
             Panel::None => "",
         };
         let mut close = false;
@@ -1097,7 +1499,7 @@ impl App {
     fn side_panel_body(&mut self, ui: &mut egui::Ui) {
         match self.panel {
             Panel::Menu => {
-                let items: [(&str, &str, MenuItem); 20] = [
+                let items: [(&str, &str, MenuItem); 22] = [
                     ("New tab", "Ctrl+T", MenuItem::NewTab),
                     ("Open the last closed tab", "Ctrl+Shift+T", MenuItem::Reopen),
                     ("Put back the last session", "Ctrl+Shift+O", MenuItem::Restore),
@@ -1108,6 +1510,8 @@ impl App {
                     ("Everything visited", "Ctrl+H", MenuItem::Visited),
                     ("Find on this page", "Ctrl+F", MenuItem::Find),
                     ("Links on this page", "", MenuItem::Links),
+                    ("What sites may do", "", MenuItem::Permissions),
+                    ("Saved passwords", "", MenuItem::Logins),
                     ("__", "", MenuItem::Nothing),
                     ("Settings and profiles", "", MenuItem::Settings),
                     ("Profiles on this computer", "", MenuItem::Profiles),
@@ -1176,6 +1580,8 @@ impl App {
                                 self.panel = Panel::None;
                             }
                             MenuItem::Downloads => self.panel = Panel::Downloads,
+                            MenuItem::Permissions => self.panel = Panel::Permissions,
+                            MenuItem::Logins => self.panel = Panel::Logins,
                             MenuItem::Config => self.panel = Panel::Config,
                             MenuItem::Profiles => {
                                 self.panel = Panel::Settings;
@@ -1361,6 +1767,37 @@ impl App {
                             "Where it goes: {}",
                             self.carry_path().map(|p| p.display().to_string()).unwrap_or_else(|| "a private window carries nothing".to_string())
                         )).small().weak());
+                        ui.add_space(4.0);
+                        // Reading one back is the other half of carrying: a
+                        // file that can only be written is a backup nobody
+                        // can restore. The path is typed rather than picked
+                        // from a dialog, because a file picker is a large
+                        // thing to add for one box and typing a path is what
+                        // people do with one file.
+                        ui.label(RichText::new("Read one back").small());
+                        let mut path = self.carry_read_path.clone();
+                        if ui
+                            .add(
+                                egui::TextEdit::singleline(&mut path)
+                                    .hint_text("the .clipdove-profile.txt file to read")
+                                    .desired_width(ui.available_width()),
+                            )
+                            .changed()
+                        {
+                            self.carry_read_path = path;
+                        }
+                        if ui
+                            .add(egui::Button::new("Read it into this profile").min_size(Vec2::new(ui.available_width(), 24.0)))
+                            .clicked()
+                        {
+                            let typed = self.carry_read_path.trim().to_string();
+                            if typed.is_empty() {
+                                self.status = "Type where the file is first.".to_string();
+                            } else {
+                                let p = std::path::PathBuf::from(&typed);
+                                self.read_carried_profile(&p);
+                            }
+                        }
                         ui.add_space(6.0);
                         self.group(ui, "What an account here does not do");
                         ui.label(RichText::new(
@@ -1439,6 +1876,85 @@ impl App {
                             self.status = "The list of pages visited is gone.".to_string();
                         }
                         ui.label(RichText::new(format!("Pages visited now: {}", self.store.history.len())).small().weak());
+                        ui.add_space(6.0);
+                        self.group(ui, "What sites may follow");
+                        let mut block = self.store.prefs.switch("privacy.block_trackers", true);
+                        if ui.checkbox(&mut block, "Refuse requests that follow you from site to site").changed() {
+                            self.store.prefs.set("privacy.block_trackers", block);
+                            self.store.save_prefs();
+                            self.settings_draft = SettingsDraft::from_store(&self.store);
+                            self.status = if block {
+                                "Requests that follow you are refused again.".to_string()
+                            } else {
+                                "Nothing is refused now. Pages will load more of what they ask for.".to_string()
+                            };
+                        }
+                        ui.label(RichText::new(self.trackers.summary()).small().weak());
+                        ui.add_space(3.0);
+                        if ui.add(egui::Button::new("See who has been asking").min_size(Vec2::new(ui.available_width(), 24.0))).clicked() {
+                            self.panel = Panel::Permissions;
+                        }
+                        ui.add_space(2.0);
+                        let mut sound = self.store.prefs.switch("privacy.sound_starts_blocked", false);
+                        if ui.checkbox(&mut sound, "Sound starts blocked on every site").changed() {
+                            self.store.prefs.set("privacy.sound_starts_blocked", sound);
+                            self.store.permissions = {
+                                let mut fresh = crate::permissions::Permissions::from_text(&self.store.permissions.to_text());
+                                if sound { fresh = fresh.with_sound_blocked(); }
+                                fresh
+                            };
+                            self.store.save_prefs();
+                            self.store.save_permissions();
+                            self.settings_draft = SettingsDraft::from_store(&self.store);
+                            self.status = if sound {
+                                "Sound now starts blocked; a site can still be allowed above.".to_string()
+                            } else {
+                                "Sound now asks the first time on each site.".to_string()
+                            };
+                        }
+                        ui.add_space(3.0);
+                        let mut popups = self.store.prefs.switch("privacy.block_popups", true);
+                        if ui.checkbox(&mut popups, "Stop a page opening windows you did not ask for").changed() {
+                            self.store.prefs.set("privacy.block_popups", popups);
+                            self.store.save_prefs();
+                            self.settings_draft = SettingsDraft::from_store(&self.store);
+                            self.status = if popups {
+                                "A page may now open one window when you click, and no more.".to_string()
+                            } else {
+                                "A page may open windows without being asked.".to_string()
+                            };
+                        }
+                        ui.label(RichText::new(self.popups.summary()).small().weak());
+                        ui.add_space(3.0);
+                        if ui.add(egui::Button::new("What sites may do").min_size(Vec2::new(ui.available_width(), 24.0))).clicked() {
+                            self.panel = Panel::Permissions;
+                        }
+                        ui.add_space(6.0);
+                        self.group(ui, "Passwords");
+                        let mut save = self.store.prefs.switch("privacy.save_passwords", true);
+                        if ui.checkbox(&mut save, "Offer to remember a password").changed() {
+                            self.store.prefs.set("privacy.save_passwords", save);
+                            self.store.save_prefs();
+                            self.settings_draft = SettingsDraft::from_store(&self.store);
+                            self.status = if save {
+                                "Passwords can be saved again.".to_string()
+                            } else {
+                                "Nothing will be offered to remember from now on.".to_string()
+                            };
+                        }
+                        ui.label(RichText::new(self.store.logins.summary()).small().weak());
+                        ui.add_space(2.0);
+                        if self.store.logins.count() > 0 {
+                            if ui.add(egui::Button::new("Forget every saved password").min_size(Vec2::new(ui.available_width(), 24.0))).clicked() {
+                                self.store.logins.forget_all();
+                                self.store.save_logins();
+                                self.status = "Every saved password is forgotten.".to_string();
+                            }
+                        }
+                        ui.label(RichText::new(
+                            "A saved password is kept as a fingerprint, not as the word, so it can be checked and cannot be read back. It is not an encrypted vault: somebody who owns this machine can still try words against the file.",
+                        ).small().weak());
+
                         ui.add_space(6.0);
                         self.group(ui, "This run");
                         ui.label(RichText::new(format!("Private window: {}", if self.private { "yes" } else { "no" })).small());
@@ -1629,18 +2145,38 @@ impl App {
                     }
                 }
             }
+            Panel::Permissions => {
+                self.permissions_body(ui);
+            }
+            Panel::Logins => {
+                self.logins_body(ui);
+            }
             Panel::Links => {
                 let links = self.active_tab().doc.links();
                 if links.is_empty() {
                     ui.label("This page has no links.");
                 }
+                ui.label(RichText::new(
+                    "Click one to open it here; hold Ctrl to ask for a new tab.",
+                ).small().weak());
                 let mut open: Option<String> = None;
+                // A link asks for a window of its own only when it was
+                // clicked with Ctrl held, which is also what makes the request
+                // count as coming from a click rather than from the page.
+                let mut open_beside: Option<String> = None;
                 for (text, url) in links {
-                    if ui.link(short_title(&text)).on_hover_text(url.clone()).clicked() {
-                        open = Some(url.clone());
+                    let label = ui.link(short_title(&text)).on_hover_text(url.clone());
+                    if label.clicked() {
+                        if ui.input(|i| i.modifiers.ctrl || i.modifiers.command) {
+                            open_beside = Some(url.clone());
+                        } else {
+                            open = Some(url.clone());
+                        }
                     }
                 }
-                if let Some(url) = open {
+                if let Some(url) = open_beside {
+                    self.open_window(&url, true);
+                } else if let Some(url) = open {
                     let a = self.active;
                     self.navigate(a, url, true);
                 }
@@ -1706,6 +2242,38 @@ impl App {
     }
 
     fn status_bar(&mut self, ui: &mut egui::Ui) {
+        // The connection, in words rather than a padlock picture, and never
+        // for a page that failed to load.
+        let url = self.active_tab().url.clone();
+        if self.active_tab().error.is_none() && !url.is_empty() {
+            let s = crate::window::showing(&url);
+            let job = ui.horizontal(|ui| {
+                if !s.dim.is_empty() {
+                    ui.label(RichText::new(format!("{}.", s.dim)).small().weak());
+                }
+                ui.label(RichText::new(&s.main).small());
+                if s.suspicious {
+                    ui.label(
+                        RichText::new("the front of this name is not the site")
+                            .small()
+                            .color(egui::Color32::from_rgb(0xB4, 0x5A, 0x00)),
+                    );
+                } else if !s.secure && url.starts_with("http://") {
+                    ui.label(
+                        RichText::new("not secure")
+                            .small()
+                            .color(egui::Color32::from_rgb(0xB4, 0x5A, 0x00)),
+                    );
+                }
+                if self.trackers.refused > 0 {
+                    ui.label(
+                        RichText::new(format!("{} refused", self.trackers.refused)).small().weak(),
+                    );
+                }
+            });
+            job.response.on_hover_text(crate::window::connection_line(&url));
+            ui.separator();
+        }
         ui.horizontal(|ui| {
             let t = self.active_tab();
             let state = if t.loading {

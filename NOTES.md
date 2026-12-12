@@ -25,6 +25,11 @@ It is not Firefox underneath, and it does not claim to be: the Gecko fork in
 | `session.rs` | What was open, offered back at the next start |
 | `reader.rs` | Reading sizes, line spacing, find-as-you-type |
 | `devtools.rs` | The requests this run made, and what came back |
+| `tracking.rs` | Which requests follow a person from site to site |
+| `vault.rs` | Saved passwords, kept as fingerprints so the words are not in the file |
+| `permissions.rs` | What each site may do, decided once and remembered |
+| `suggest.rs` | What to offer under the address bar, from what is already here |
+| `window.rs` | Popup gate, and how an address is written |
 
 ## The menu, and what backs each item
 
@@ -33,11 +38,42 @@ It is not Firefox underneath, and it does not claim to be: the Gecko fork in
 - **Files brought in** — the downloads list
 - **Everything kept**, **Everything visited** — kept pages and history
 - **Find on this page**, **Links on this page**
+- **What sites may do** — switches per site, plus who has been asking
+- **Saved passwords** — which sites have one; a password is never shown
 - **Settings and profiles** — seven groups: General, Reading, Search,
   Downloads, Account, Privacy, Advanced
 - **Profiles on this computer** — add, switch, remove
 - **Every setting** — the full list, with a filter and a changed-only switch
 - **Tools for developers**, **What this program is**, **Keyboard shortcuts**
+
+## What the new parts decide
+
+**Tracking.** A request from a third party is refused when its site is on a
+short known list, when the name is an address in disguise
+(`1.2.3.4.example.com`), or when it has been asked by more sites than a
+content network ever is. The check runs once, before anything goes out, so a
+refusal costs nothing on the network. A private window turns it off, because
+there is no history there to follow.
+
+**Site permissions.** Nothing is granted or refused by default. Each kind -
+where you are, camera, microphone, notifications, sound, keeping data - starts
+at *ask*, which means the panel can show honestly that no decision has been
+made. Sound is the one that can be started at blocked from settings.
+
+**Passwords.** A saved password is a fingerprint, not a word. That is enough
+to check one you type and not enough to read one back, so the list can never
+show a password and a log line cannot carry one. It is **not** an encrypted
+vault: somebody who owns the machine can still try words against the file, and
+the panel says so rather than implying more.
+
+**Suggestions.** Every row comes from a kept page, a visit, or the page on
+screen. Nothing under the address bar reaches the network, so a half-typed
+word cannot become a request until Enter is pressed.
+
+**Popups.** A page may open one window, and only from a click. The rest are
+refused and counted, and a private window opens none. This program has one
+window, so an allowed popup becomes a tab - the gate is what protects, not a
+second copy of everything.
 
 ## Two honest limits
 
@@ -56,8 +92,8 @@ its bytes.
 ## Checks
 
 - `cargo build` — clean, no warnings
-- `--selftest` — 55 checks over the rules that matter, run without a window
-- 98 unit tests across eleven modules
+- `--selftest` — 74 checks over the rules that matter, run without a window
+- 161 unit tests across sixteen modules
 - `--screenshot <file.png>` — unchanged
 
 ## Bugs the checks caught
@@ -82,6 +118,15 @@ back:
    open.
 6. **New visits were capped by dropping the newest.** The list was sorted
    oldest-first and then truncated, so a busy day erased itself.
+7. **A suggestion could have nowhere to go.** A kept page with no address was
+   still offered, so pressing it did nothing. Found by a check that asked what
+   a row with an empty address should do.
+8. **`co.uk` was read as a site of its own.** `en.gb.example.co.uk` was then
+   "flagged as suspicious" - the same mistake the disguise trick relies on, in
+   reverse. A country ending now keeps its whole name.
+9. **Two borrow-checker errors in the new code**, both from reading a tab's
+   field in place while asking `self` to do something with it. Both found by
+   compiling rather than by reading.
 
 ## Still open
 
@@ -89,3 +134,10 @@ back:
 - The reading settings are stored and follow the profile, but the page drawer
   does not yet read all of them per block.
 - `side_panel_body` is long; it draws every panel in one function.
+- The tracking check judges the page's own address, not each subresource it
+  asks for, because the reader does not fetch subresources yet. When it does,
+  the same `Roll` is the place to ask.
+- Permissions are recorded and shown, but no page can ask yet for the same
+  reason: there is no script, so there is nothing to ask with.
+- A saved password is checked, not filled in; filling one in needs a form to
+  fill, and the reader draws pages rather than forms.

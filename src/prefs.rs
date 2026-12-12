@@ -271,6 +271,7 @@ pub fn shipped() -> Prefs {
     p.register("browser.reader.justify", false);
 
     // --- tabs ---------------------------------------------------------
+    p.register("browser.address.suggestions", 6);
     p.register("browser.tabs.close_button", true);
     p.register("browser.tabs.min_width", 96);
     p.register("browser.tabs.max_count", 32);
@@ -288,6 +289,10 @@ pub fn shipped() -> Prefs {
     p.register("privacy.keep_days", 90);
     p.register("privacy.clear_on_exit", false);
     p.register("privacy.block_referrer", true);
+    p.register("privacy.block_trackers", true);
+    p.register("privacy.sound_starts_blocked", false);
+    p.register("privacy.save_passwords", true);
+    p.register("privacy.block_popups", true);
 
     // --- search -------------------------------------------------------
     p.register("browser.search.engine", "DuckDuckGo");
@@ -314,6 +319,7 @@ pub fn bounds(name: &str) -> Option<(i64, i64)> {
         "browser.reader.text_size" => Some((10, 40)),
         "browser.reader.line_height_percent" => Some((100, 250)),
         "browser.reader.max_width" => Some((360, 2000)),
+        "browser.address.suggestions" => Some((0, 20)),
         "browser.tabs.min_width" => Some((48, 300)),
         "browser.tabs.max_count" => Some((1, 200)),
         "browser.tabs.reopen_keeps" => Some((0, 100)),
