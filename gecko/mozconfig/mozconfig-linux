@@ -2,7 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-# Build ClipDove on Linux.
+# Build WER on Linux.
 #
 # Put this file at the top of your mozilla source checkout (or copy its lines
 # into ~/.mozconfig) and run ./mach build. See gecko/README.md.
@@ -11,8 +11,8 @@
 ac_add_options --enable-application=browser
 
 # Our own name, icon and pictures. This is the line that matters most: it is
-# what turns a Firefox build into a ClipDove build.
-ac_add_options --with-branding=gecko/branding/clipdove
+# what turns a Firefox build into a WER build.
+ac_add_options --with-branding=browser/branding/wer
 
 # A release-shaped build: optimised, no debug symbols in the package, and the
 # language packs and spell checkers that make it usable day to day.
@@ -20,14 +20,14 @@ ac_add_options --enable-optimize
 ac_add_options --disable-debug
 ac_add_options --enable-release
 
-# ClipDove does not run an update server, so the updater is not built in.
+# WER does not run an update server, so the updater is not built in.
 ac_add_options --disable-updater
 
 # We do not sign add-ons, so Mozilla's signing server is not consulted.
 ac_add_options --disable-checking-updates
 
 # Where the finished program lands.
-export MOZ_OBJDIR=@TOPSRCDIR@/obj-clipdove
+export MOZ_OBJDIR=@TOPSRCDIR@/obj-wer
 
 # Speed the build up on a normal machine. Lower this if memory is tight.
 mk_add_options MOZ_MAKE_FLAGS="-j$(nproc)"

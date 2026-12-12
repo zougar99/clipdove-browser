@@ -2,7 +2,7 @@
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
-"""Check that the ClipDove branding folder is complete and consistent.
+"""Check that the WER branding folder is complete and consistent.
 
 Run it after changing a name, a picture or a build file:
 
@@ -21,7 +21,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GECKO = os.path.normpath(os.path.join(HERE, ".."))
-BRAND = os.path.join(GECKO, "branding", "clipdove")
+BRAND = os.path.join(GECKO, "browser", "branding", "wer")
 
 problems = []
 notes = []
@@ -109,11 +109,11 @@ for rel in (
     )
     if FORBIDDEN.search(stripped):
         problems.append(f"{rel}: a value still names Firefox or Nightly")
-    if "ClipDove" not in text:
-        problems.append(f"{rel}: never mentions ClipDove")
+    if "WER" not in text:
+        problems.append(f"{rel}: never mentions WER")
 
-if "MOZ_APP_DISPLAYNAME=ClipDove" not in read("configure.sh"):
-    problems.append("configure.sh: MOZ_APP_DISPLAYNAME must be exactly ClipDove")
+if "MOZ_APP_DISPLAYNAME=WER" not in read("configure.sh"):
+    problems.append("configure.sh: MOZ_APP_DISPLAYNAME must be exactly WER")
 
 # brand.ftl needs the five names the interface looks up.
 ftl = read("locales/en-US/brand.ftl")
@@ -167,19 +167,35 @@ else:
                 notes.append("firefox.ico has no 256px layer")
 
 # --- 5. product preferences -------------------------------------------------
-prefs = os.path.join(GECKO, "distribution", "defaults", "preferences", "clipdove.js")
+# They live in pref/firefox-branding.js, because that is the file Mozilla's
+# branding hook packs into browser/defaults/preferences/. Keeping a second copy
+# under distribution/ looked tidy and was silently ignored by a from-source
+# build: the browser would have shipped with telemetry on.
+prefs = os.path.join(BRAND, "pref", "firefox-branding.js")
+text = read("pref/firefox-branding.js")
 if not os.path.exists(prefs):
-    problems.append("distribution/defaults/preferences/clipdove.js is missing")
+    problems.append("pref/firefox-branding.js is missing")
 else:
-    text = open(prefs, encoding="utf-8").read()
-    if re.search(r"^\s*#", text, re.M):
-        problems.append("clipdove.js: prefs files use // for comments, not #")
+    # A .js prefs file uses // and /* */; a leading # would be a syntax error
+    # to Firefox. (The lines below the rule are checks that would have caught
+    # the split-file mistake this file was written after.)
     if text.count("pref(") < 10:
-        problems.append("clipdove.js: suspiciously few preferences")
+        problems.append("firefox-branding.js: suspiciously few preferences")
     for line in text.splitlines():
         s = line.strip()
         if s.startswith("pref(") and not s.rstrip().endswith(";"):
-            problems.append(f"clipdove.js: line without a semicolon: {s[:60]}")
+            problems.append(f"firefox-branding.js: line without a semicolon: {s[:60]}")
+    # Duplicates are not an error to Firefox - the last one wins - but they mean
+    # two people edited two copies of the same intent.
+    names = re.findall(r'pref\("([^"]+)"', text)
+    dupes = sorted({n for n in names if names.count(n) > 1})
+    if dupes:
+        problems.append("firefox-branding.js: defined twice: " + ", ".join(dupes))
+    # The privacy defaults are the reason this file exists; check they are there.
+    for needed in ("toolkit.telemetry.enabled", "datareporting.policy.dataSubmissionEnabled",
+                   "browser.contentblocking.category", "network.trr.mode"):
+        if needed not in text:
+            problems.append(f"firefox-branding.js: missing the {needed} default")
 
 # --- 6. the mozconfigs point at our branding --------------------------------
 for plat in ("linux", "macos", "windows"):
@@ -188,14 +204,14 @@ for plat in ("linux", "macos", "windows"):
         problems.append(f"mozconfig/mozconfig-{plat} is missing")
         continue
     text = open(path, encoding="utf-8").read()
-    if "--with-branding=gecko/branding/clipdove" not in text:
-        problems.append(f"mozconfig-{plat}: missing --with-branding=gecko/branding/clipdove")
+    if "--with-branding=browser/branding/wer" not in text:
+        problems.append(f"mozconfig-{plat}: missing --with-branding=browser/branding/wer")
     if "--enable-application=browser" not in text:
         problems.append(f"mozconfig-{plat}: missing --enable-application=browser")
 
 # --- report -----------------------------------------------------------------
 files = sum(len(f) for _, _, f in os.walk(BRAND))
-print(f"ClipDove branding: {files} files under {os.path.relpath(BRAND)}")
+print(f"WER branding: {files} files under {os.path.relpath(BRAND)}")
 for note in notes:
     print(f"  note: {note}")
 if problems:

@@ -2,7 +2,7 @@
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
-"""Draw a single picture that shows what ClipDove's branding looks like.
+"""Draw a single picture that shows what WER's branding looks like.
 
 It renders the brand sheet directly - the About box, the icon ladder on light
 and dark, a toolbar mock and the palette - with no browser needed, so it works
@@ -20,7 +20,7 @@ except ImportError:
     sys.exit("Pillow is needed: python3 -m pip install --user pillow")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BRAND = os.path.normpath(os.path.join(HERE, "..", "branding", "clipdove"))
+BRAND = os.path.normpath(os.path.join(HERE, "..", "branding", "wer"))
 
 FONT_DIR = "/usr/share/fonts/truetype/dejavu"
 if not os.path.isdir(FONT_DIR):
@@ -59,7 +59,7 @@ def main() -> None:
     out_path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "..", "docs", "branding-preview.png")
     out_path = os.path.normpath(out_path)
 
-    master = Image.open(os.path.join(BRAND, "assets", "clipdove-logo-master.png")).convert("RGBA")
+    master = Image.open(os.path.join(BRAND, "assets", "wer-logo-master.png")).convert("RGBA")
     W, H = 1120, 1560
     sheet = Image.new("RGB", (W, H), PAPER)
     d = ImageDraw.Draw(sheet)
@@ -68,8 +68,8 @@ def main() -> None:
 
     # ---- header
     d.text((M, 58), "C L I P D O V E", font=font(15, True), fill=SLATE)
-    d.text((M, 80), "ClipDove Browser", font=font(38, True), fill=(17, 24, 39))
-    d.text((M, 130), "What the branding looks like, drawn from the files in gecko/branding/clipdove/",
+    d.text((M, 80), "WER Browser", font=font(38, True), fill=(17, 24, 39))
+    d.text((M, 130), "What the branding looks like, drawn from the files in gecko/browser/branding/wer/",
            font=font(16), fill=SLATE)
 
     y = 196
@@ -81,10 +81,10 @@ def main() -> None:
     sheet.paste(logo, (M + 34, y + 34), logo)
 
     tx = M + 34 + 112 + 32
-    d.text((tx, y + 36), "ClipDove Browser", font=font(30, True), fill=(255, 255, 255))
+    d.text((tx, y + 36), "WER Browser", font=font(30, True), fill=(255, 255, 255))
     d.text((tx, y + 78), "Version 164.0  ·  built on Gecko", font=font(16), fill=SLATE_LIGHT)
     d.text((tx, y + 116),
-           "ClipDove is our own browser. It renders pages with the open source",
+           "WER is our own browser. It renders pages with the open source",
            font=font(15), fill=SLATE_LIGHT)
     d.text((tx, y + 138),
            "Gecko engine, developed by Mozilla and contributors.",
@@ -152,7 +152,7 @@ def main() -> None:
     d.text((M, y), "THE PALETTE", font=font(13, True), fill=SLATE_LIGHT)
     y += 30
     swatches = [
-        ("ClipDove teal", "#0f766e", TEAL),
+        ("WER teal", "#0f766e", TEAL),
         ("Light teal", "#14b8a6", TEAL_LIGHT),
         ("Indigo", "#4338ca", INDIGO),
         ("Night", "#0f172a", NIGHT),
@@ -173,8 +173,8 @@ def main() -> None:
     y += 30
     col_w = (W - 2 * M - 18) // 2
     rows_left = [
-        ("Program name", "ClipDove"),
-        ("Full name", "ClipDove Browser"),
+        ("Program name", "WER"),
+        ("Full name", "WER Browser"),
         ("Icons", "16-256 px, .ico, .icns"),
         ("Start page", "about:home, ours"),
         ("Update checks", "off, no server of ours"),
@@ -198,7 +198,7 @@ def main() -> None:
                 d.line((x0 + 22, ry + 26, x0 + col_w - 22, ry + 26), fill=(238, 242, 247))
 
     # footer
-    d.text((M, H - 56), "gecko/branding/clipdove  ·  65 files  ·  checked by scripts/check-branding.py",
+    d.text((M, H - 56), "gecko/browser/branding/wer  ·  65 files  ·  checked by scripts/check-branding.py",
            font=font(13), fill=SLATE_LIGHT)
 
     os.makedirs(os.path.dirname(out_path), exist_ok=True)

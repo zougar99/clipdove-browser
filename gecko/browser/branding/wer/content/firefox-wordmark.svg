@@ -3,9 +3,9 @@
    - License, v. 2.0. If a copy of the MPL was not distributed with this
    - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 120" width="420" height="120"
-     role="img" aria-label="ClipDove">
-  <title>ClipDove</title>
-  <text x="0" y="78" fill="context-fill light-dark(#0f766e, #7dd3c8)"
+     role="img" aria-label="WER">
+  <title>WER</title>
+  <text x="0" y="80" fill="context-fill light-dark(#20123a, #fbfbfe)"
         font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
-        font-size="62" font-weight="600" letter-spacing="-1">ClipDove</text>
+        font-size="66" font-weight="700" letter-spacing="-1.5">WER</text>
 </svg>

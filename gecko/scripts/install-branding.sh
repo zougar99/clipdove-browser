@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 #
-# install-branding.sh - put ClipDove's name and pictures into a Mozilla source
+# install-branding.sh - put WER's name and pictures into a Mozilla source
 # tree.
 #
 # A Gecko browser is not a program you write from nothing: it is Mozilla's
@@ -26,7 +26,7 @@ die()  { printf '\033[1;31m x\033[0m %s\n' "$*" >&2; exit 1; }
 
 # --- where are we -----------------------------------------------------------
 GECKO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BRAND_SRC="$GECKO_DIR/branding/clipdove"
+BRAND_SRC="$GECKO_DIR/browser/branding/wer"
 [ -d "$BRAND_SRC" ] || die "cannot find branding at $BRAND_SRC"
 
 # The tree to patch is either given as an argument or is the current folder.
@@ -40,7 +40,7 @@ say "source tree: $TREE"
 say "branding:    $BRAND_SRC"
 
 # --- 1. the branding folder -------------------------------------------------
-DEST="$TREE/gecko/branding/clipdove"
+DEST="$TREE/browser/branding/wer"
 say "copying branding -> ${DEST#$TREE/}"
 mkdir -p "$DEST"
 # -a keeps the pictures byte for byte; the master art and the tools are ours to
@@ -54,15 +54,20 @@ cp -a "$BRAND_SRC/." "$DEST/"
 CONFVARS="$TREE/browser/confvars.sh"
 if [ -f "$CONFVARS" ]; then
   say "pointing browser/confvars.sh at our branding"
-  cp -n "$CONFVARS" "$CONFVARS.clipdove-orig" 2>/dev/null || true
+  cp -n "$CONFVARS" "$CONFVARS.wer-orig" 2>/dev/null || true
   # Replace the default branding value, keep every other line untouched.
+  #
+  # Only the first line matters. Mozilla's confvars.sh also carries
+  # MOZ_OFFICIAL_BRANDING_DIRECTORY=..., which points at the folder used for
+  # release builds; rewriting that too would put our unofficial name on a
+  # build that is supposed to stay distinguishable from it.
   python3 - "$CONFVARS" <<'PY'
 import re, sys
 path = sys.argv[1]
 text = open(path, encoding="utf-8").read()
 new, n = re.subn(
     r"^MOZ_BRANDING_DIRECTORY=.*$",
-    "MOZ_BRANDING_DIRECTORY=gecko/branding/clipdove",
+    "MOZ_BRANDING_DIRECTORY=browser/branding/wer",
     text,
     count=1,
     flags=re.M,
@@ -70,17 +75,16 @@ new, n = re.subn(
 if n == 0:
     sys.exit("no MOZ_BRANDING_DIRECTORY= line to replace")
 open(path, "w", encoding="utf-8").write(new)
-print("   MOZ_BRANDING_DIRECTORY=gecko/branding/clipdove")
+print("   MOZ_BRANDING_DIRECTORY=browser/branding/wer")
 PY
 else
   warn "browser/confvars.sh missing; --with-branding in the mozconfig still works"
 fi
 
-# --- 3. the product preferences --------------------------------------------
-PREFS_DEST="$TREE/gecko/distribution/defaults/preferences"
-say "copying product preferences -> ${PREFS_DEST#$TREE/}"
-mkdir -p "$PREFS_DEST"
-cp -a "$GECKO_DIR/distribution/defaults/preferences/." "$PREFS_DEST/"
+# The product preferences travel with the branding folder: Mozilla's branding
+# hook packs pref/firefox-branding.js into browser/defaults/preferences/, and
+# that is the only path a build made from source reads. A distribution/ folder
+# is for repackagers and is not picked up by `mach build`.
 
 # --- 4. a build configuration to start from --------------------------------
 say "installing a mozconfig (does not overwrite one you already have)"
@@ -102,7 +106,7 @@ fi
 
 cat <<EOF
 
-ClipDove's name and pictures are in place.
+WER's name and pictures are in place.
 
 Next:
   cd $TREE
@@ -112,5 +116,5 @@ Next:
 
 To undo steps 1-3:
   rm -rf $DEST
-  mv $CONFVARS.clipdove-orig $CONFVARS 2>/dev/null || true
+  mv $CONFVARS.wer-orig $CONFVARS 2>/dev/null || true
 EOF

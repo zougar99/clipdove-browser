@@ -5,6 +5,8 @@
 # The two folders that carry our name and our pictures into the browser.
 DIRS += ["content", "locales"]
 
+# Where our files land in the finished browser: under browser/, the way every
+# branding folder Mozilla ships does it.
 DIST_SUBDIR = "browser"
 export("DIST_SUBDIR")
 

@@ -2,21 +2,21 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-# NSIS branding defines for ClipDove.
+# NSIS branding defines for WER.
 #
 # The structure is the one Mozilla's installer expects from any branding
 # directory: the same define names, the same jobs. Only the values are ours.
 
 # BrandFullNameInternal is used for some registry and file system values
 # instead of BrandFullName and typically should not be modified.
-!define BrandFullNameInternal "ClipDove"
-!define BrandFullName         "ClipDove Browser"
-!define CompanyName           "ClipDove"
+!define BrandFullNameInternal "WER"
+!define BrandFullName         "WER Browser"
+!define CompanyName           "WER"
 !define URLInfoAbout          "https://github.com/zougar99/clipdove-browser"
 !define URLUpdateInfo         "https://github.com/zougar99/clipdove-browser/releases"
 !define HelpLink              "https://github.com/zougar99/clipdove-browser/blob/main/README.md"
 
-; ClipDove has no download server of its own. These point at the project page
+; WER has no download server of its own. These point at the project page
 ; so the installer never offers somebody else's browser.
 !define URLStubDownloadX86     "https://github.com/zougar99/clipdove-browser"
 !define URLStubDownloadAMD64   "https://github.com/zougar99/clipdove-browser"

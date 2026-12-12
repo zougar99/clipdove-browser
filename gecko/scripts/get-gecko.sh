@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 #
-# get-gecko.sh - bring down Mozilla's source and put ClipDove's name on it.
+# get-gecko.sh - bring down Mozilla's source and put WER's name on it.
 #
 #     gecko/scripts/get-gecko.sh [/path/to/parent-folder]
 #
@@ -32,13 +32,13 @@ else
   git clone --depth 1 https://github.com/mozilla-firefox/firefox.git "$TREE"
 fi
 
-say "installing ClipDove onto the tree"
+say "installing WER onto the tree"
 "$GECKO_DIR/scripts/install-branding.sh" "$TREE"
 
 cat <<EOF
 
 Source tree:  $TREE
-Your branding: $TREE/gecko/branding/clipdove
+Your branding: $TREE/browser/branding/wer
 
 Build it on a machine with a real toolchain:
   cd $TREE

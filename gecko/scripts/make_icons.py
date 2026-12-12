@@ -7,8 +7,8 @@
 Usage:
     python3 gecko/scripts/make_icons.py
 
-It reads gecko/branding/clipdove/assets/clipdove-logo-master.png and writes the
-whole icon set next to it in gecko/branding/clipdove/. The output names are the
+It reads gecko/browser/branding/wer/assets/wer-logo-master.png and writes the
+whole icon set next to it in gecko/browser/branding/wer/. The output names are the
 ones Mozilla's build system looks for, so nothing else has to change:
 
     default16.png ... default256.png   window/toolbar/taskbar icons
@@ -30,8 +30,8 @@ except ImportError:  # pragma: no cover - guidance only
     )
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BRAND = os.path.normpath(os.path.join(HERE, "..", "branding", "clipdove"))
-MASTER = os.path.join(BRAND, "assets", "clipdove-logo-master.png")
+BRAND = os.path.normpath(os.path.join(HERE, "..", "branding", "wer"))
+MASTER = os.path.join(BRAND, "assets", "wer-logo-master.png")
 
 # The sizes Mozilla ships in browser/branding/*/ and that our own moz.build
 # and jar.mn list.

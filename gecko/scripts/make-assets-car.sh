@@ -3,7 +3,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 #
-# make-assets-car.sh - build ClipDove's macOS asset catalog.
+# make-assets-car.sh - build WER's macOS asset catalog.
 #
 # macOS bundles carry an Assets.car file next to the .icns. It is a compiled
 # catalogue and only Apple's own tool (actool, part of Xcode) can write it, so
@@ -12,7 +12,7 @@
 #     ./gecko/scripts/make-assets-car.sh
 #
 # Run it before ./mach build, once. It writes
-# gecko/branding/clipdove/Assets.car.
+# gecko/browser/branding/wer/Assets.car.
 
 set -euo pipefail
 
@@ -24,17 +24,17 @@ die() { printf '\033[1;31m x\033[0m %s\n' "$*" >&2; exit 1; }
 command -v xcrun >/dev/null || die "xcrun not found; install Xcode or the command line tools"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BRAND="$HERE/../branding/clipdove"
+BRAND="$HERE/../branding/wer"
 BRAND="$(cd "$BRAND" && pwd)"
 
-[ -f "$BRAND/assets/clipdove-logo-master.png" ] || die "missing the master picture"
+[ -f "$BRAND/assets/wer-logo-master.png" ] || die "missing the master picture"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 # The catalogue layout actool expects: an .xcassets folder holding an
 # AppIcon.appiconset with one PNG per slot plus a Contents.json that lists them.
-ICONSET="$TMP/ClipDove.xcassets/AppIcon.appiconset"
+ICONSET="$TMP/WER.xcassets/AppIcon.appiconset"
 mkdir -p "$ICONSET"
 
 python3 - "$BRAND" "$ICONSET" <<'PY'
@@ -42,7 +42,7 @@ import json, os, sys
 from PIL import Image
 
 brand, iconset = sys.argv[1], sys.argv[2]
-master = Image.open(os.path.join(brand, "assets", "clipdove-logo-master.png")).convert("RGBA")
+master = Image.open(os.path.join(brand, "assets", "wer-logo-master.png")).convert("RGBA")
 
 # size in points -> pixel sizes and the macOS slot names
 slots = [
@@ -67,12 +67,12 @@ for pt, scales, base in slots:
         })
 
 with open(os.path.join(iconset, "Contents.json"), "w") as fh:
-    json.dump({"images": images, "info": {"author": "clipdove", "version": 1}}, fh, indent=2)
+    json.dump({"images": images, "info": {"author": "wer", "version": 1}}, fh, indent=2)
 print(f"   {len(images)} icon files written")
 PY
 
 say "compiling the catalogue with actool"
-xcrun actool "$TMP/ClipDove.xcassets" \
+xcrun actool "$TMP/WER.xcassets" \
   --compile "$TMP" \
   --platform macosx \
   --minimum-deployment-target 11.0 \
