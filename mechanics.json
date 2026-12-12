@@ -1,0 +1,151 @@
+{
+  "version": 1,
+  "values": [
+    {
+      "name": "url switch",
+      "group": "commands",
+      "value": "-url <address> opens that address; the value must not start with - or /",
+      "source": "function 0x140005220"
+    },
+    {
+      "name": "private window switch",
+      "group": "commands",
+      "value": "-private-window <address> opens a window that keeps nothing; the value must not start with - or /",
+      "source": "function 0x140005220"
+    },
+    {
+      "name": "osint switch",
+      "group": "commands",
+      "value": "-osint is a flag taking no value",
+      "source": "function 0x140005220"
+    },
+    {
+      "name": "de-elevation switch",
+      "group": "commands",
+      "value": "-attempting-deelevation is a flag taking no value",
+      "source": "function 0x140005220"
+    },
+    {
+      "name": "pages remembered per tab for Back",
+      "group": "navigation",
+      "value": 50,
+      "unit": "pages",
+      "estimated": true
+    },
+    {
+      "name": "visits remembered",
+      "group": "history",
+      "value": 5000,
+      "unit": "visits",
+      "estimated": true
+    },
+    {
+      "name": "tab width, narrowest",
+      "group": "window",
+      "value": 96,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "tab width, widest",
+      "group": "window",
+      "value": 220,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "reading column width",
+      "group": "window",
+      "value": 1000,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "body text size",
+      "group": "window",
+      "value": 15.5,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "heading text sizes",
+      "group": "window",
+      "value": "30 / 24 / 20 / 17.5 / 16.5",
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "line spacing",
+      "group": "window",
+      "value": 1.5,
+      "unit": "x text size",
+      "estimated": true
+    },
+    {
+      "name": "search engine address",
+      "group": "navigation",
+      "value": "https://duckduckgo.com/html/?q=%s",
+      "estimated": true
+    },
+    {
+      "name": "bare word is a search",
+      "group": "navigation",
+      "value": true,
+      "estimated": true
+    },
+    {
+      "name": "private window writes nothing to disk",
+      "group": "privacy",
+      "value": true,
+      "source": "function 0x140005220 (the -private-window switch exists); behaviour is our own"
+    },
+    {
+      "name": "frames drawn before the picture",
+      "group": "commands",
+      "value": 120,
+      "unit": "frames",
+      "source": "our own --screenshot mode"
+    },
+    {
+      "name": "log lines kept by the tools panel",
+      "group": "diagnostics",
+      "value": 300,
+      "unit": "lines",
+      "source": "our own tools panel"
+    },
+    {
+      "name": "raw page text lines shown by the tools panel",
+      "group": "diagnostics",
+      "value": 400,
+      "unit": "lines",
+      "source": "our own tools panel"
+    },
+    {
+      "name": "requests kept by the tools panel",
+      "group": "diagnostics",
+      "value": 30,
+      "unit": "requests",
+      "source": "our own tools panel"
+    },
+    {
+      "name": "kept page text per request in the tools panel",
+      "group": "diagnostics",
+      "value": 65536,
+      "unit": "bytes",
+      "source": "our own tools panel"
+    },
+    {
+      "name": "closed tabs remembered for reopening",
+      "group": "tabs",
+      "value": 25,
+      "unit": "tabs",
+      "source": "our own; the original's own number could not be read"
+    },
+    {
+      "name": "profile name kept on this computer",
+      "group": "account",
+      "value": true,
+      "source": "our own; the original's account service is Mozilla's and is not copied"
+    }
+  ]
+}

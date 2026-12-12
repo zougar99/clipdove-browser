@@ -1,0 +1,21 @@
+/target
+/build-activity.log
+.DS_Store
+Thumbs.db
+
+# Local working folders (not project source)
+/capture
+/checks
+/inbox
+/investigation.cany
+/pinned
+/reference
+/shots
+/transcript.json
+usage.json
+feed.json
+craft.json
+
+/$RECYCLE.BIN
+/autorun.inf
+/build-activity.log
