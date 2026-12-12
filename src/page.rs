@@ -397,34 +397,30 @@ fn about_page() -> Document {
 }
 
 fn help_page() -> Document {
+    // Every row comes from `keys::TABLE`, which is the same table the window
+    // reads its shortcuts from. Written out by hand, this page listed a
+    // `Ctrl+Tab` and an `F5` the program did not have - a help page that
+    // promises a key is worse than no help page.
     let mut blocks = vec![Block::Heading(1, vec![Span::text("Keyboard shortcuts")])];
-    for (keys, what) in [
-        ("Ctrl+T", "a new tab"),
-        ("Ctrl+Shift+T", "open the last closed tab again"),
-        ("Ctrl+W", "close this tab"),
-        ("Ctrl+L", "jump to the address bar"),
-        ("Ctrl+R  or  F5", "reload this page"),
-        ("Ctrl+F", "find words on this page"),
-        ("Ctrl+D", "keep this page, or stop keeping it"),
-        ("Ctrl+H", "everything visited"),
-        ("Ctrl+B", "everything kept"),
-        ("Alt+Left  /  Alt+Right", "back and forward"),
-        ("Ctrl+Plus  /  Ctrl+Minus  /  Ctrl+0", "bigger, smaller, normal text"),
-        ("Ctrl+Shift+I  or  F12", "tools for developers"),
-        ("Esc", "close the find bar or a side panel"),
-    ] {
+    for row in crate::keys::TABLE {
         blocks.push(Block::Item {
             marker: "•".to_string(),
-            spans: vec![Span::bold(format!("{keys}  ")), Span::text(format!("- {what}"))],
+            spans: vec![
+                Span::bold(format!("{}  ", row.keys)),
+                Span::text(format!("- {}", row.what)),
+            ],
             depth: 0,
         });
     }
     blocks.push(Block::Rule);
     blocks.push(Block::Paragraph(vec![Span::text(
-        "In the address bar, pressing Enter opens what you typed. If what you typed has no dots and isn't an address, it's sent to your search engine.",
+        "In the address bar, pressing Enter opens what you typed. If what you typed is not an address, it is sent to your search engine instead.",
     )]));
     blocks.push(Block::Paragraph(vec![Span::text(
-        "A link opens in a new tab with Ctrl+click or a middle-click.",
+        "A link opens in a new tab with Ctrl+click or a middle-click. A tab closes with a middle-click on it.",
+    )]));
+    blocks.push(Block::Paragraph(vec![Span::text(
+        "There is no shortcut for what this program does not have: no Ctrl+P, because there is no printing; no Ctrl+S, because there is no saving a page; no Ctrl+U, because there is no view-source.",
     )]));
     Document { title: "Keyboard shortcuts".to_string(), url: "bwc://help".to_string(), blocks, notice: None }
 }

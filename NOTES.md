@@ -37,7 +37,8 @@ It is not Firefox underneath, and it does not claim to be: the Gecko fork in
 | `diagnostics.rs` | A report on this copy, for when something is wrong |
 | `cookies.rs` | The notes sites leave, with the rules that keep them apart |
 | `cache.rs` | Kept answers, and the rules that make a cache forget |
-| `fetcher.rs` | Files brought in: written as they arrive, named safely |
+| `fetcher.rs` | Files brought in: written as they arrive, named safely, picked up again |
+| `keys.rs` | Every shortcut, as one table the window and the help page both read |
 
 ## The menu, and what backs each item
 
@@ -164,8 +165,8 @@ comes back is kept and handed to the next request.
 ## Checks
 
 - `cargo build` — clean, no warnings
-- `--selftest` — 110 checks over the rules that matter, run without a window
-- 319 unit tests across twenty-four modules
+- `--selftest` — 116 checks over the rules that matter, run without a window
+- 332 unit tests across twenty-five modules
 - every one of the four new rules was also run against a live server: a cookie
   set by a page came back on the next request, a form's fields arrived in the
   body, a page was served from the cache after a restart, and a download that
@@ -250,9 +251,40 @@ chunked body rather than writing frame headers into the file, and refuses
 anything past 2 GB before it starts. A site that promises 9 KB and sends 20
 bytes is reported as a short file, not finished.
 
+## The keyboard, and a help page that cannot lie
+
+`bwc://help` was written by hand and listed a `Ctrl+Tab` and an `F5` the
+program did not have. Both are now real, and the page is generated from
+`keys::TABLE` - the same table the window reads, so a key cannot be
+documented without being wired or wired without being documented.
+
+New: `Ctrl+Tab` / `Ctrl+Shift+Tab` walk the tabs and wrap at both ends;
+`Ctrl+1`…`Ctrl+8` go to that tab and `Ctrl+9` to the last; `Ctrl+Shift+R`
+fetches the page again without answering from the cache (which `Ctrl+R` had
+started doing, and which is a bug this had introduced itself); `Ctrl+/` opens
+the list.
+
+`Esc` now stops what is happening in the order a person means it: the page
+that is still opening, then the files arriving, then the panel in the way.
+
+## Picking a download up again
+
+A stop used to throw the part file away, so a 500 MB download that broke at
+90% started from nothing. It now keeps the part file, and a stopped row offers
+"Pick it up": the request carries `Range: bytes=<n>-`, and a `206` appends to
+what is there. A site that ignores `Range` and answers `200` is handled rather
+than trusted - the part file is thrown away and the whole file is fetched, so
+the result is never a file with its first half repeated. Both paths were run
+against a live server: 12000 of 20000 bytes saved, resumed, and 20000 bytes
+whole with a server that honours `Range`; and a server that ignores it gave
+3000 whole rather than 4000 corrupt.
+
 ## Still open
 - The reading settings are stored and follow the profile, but the page drawer
   does not yet read all of them per block.
+- Two windows are two processes, so each has its own cookie jar and its own
+  cache in memory. They agree on disk, but a window opened while another is
+  running will not see the other's cookies until it asks for the page again.
 - `side_panel_body` is long; it draws every panel in one function.
 - The tracking check judges the page's own address, not each subresource it
   asks for, because the reader does not fetch subresources yet. When it does,

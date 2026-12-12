@@ -125,6 +125,28 @@ impl Downloads {
         }
     }
 
+    /// Put a stopped row back in the list as a new one, so picking a download
+    /// up again is visible rather than a row that quietly starts moving.
+    ///
+    /// The old row stays, marked as it was: a download that was stopped and
+    /// then picked up is two things that happened, and hiding the first would
+    /// lose the reason the file is in two halves.
+    pub fn restart(&mut self, i: usize) -> Option<usize> {
+        let old = self.rows.get(i)?.clone();
+        self.rows.push(Download {
+            url: old.url,
+            // The same name, because the part file on disk is that name: a
+            // new name would make the resume start from nothing.
+            file_name: old.file_name,
+            received: 0,
+            expected: old.expected,
+            state: State::Waiting,
+            reason: String::new(),
+            started: crate::storage::now_secs(),
+        });
+        Some(self.rows.len() - 1)
+    }
+
     /// Report progress on a row.
     pub fn advance(&mut self, i: usize, received: u64) {
         if let Some(d) = self.rows.get_mut(i) {

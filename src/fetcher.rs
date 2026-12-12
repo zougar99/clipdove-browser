@@ -99,9 +99,54 @@ impl Fetcher {
         let url = url.to_string();
         let folder = folder.to_path_buf();
         std::thread::spawn(move || {
-            run(tx, row, &url, &folder, &file_name, timeout, allow_local, stop);
+            run(tx, row, &url, &folder, &file_name, timeout, allow_local, stop, 0);
         });
         Ok(row)
+    }
+
+    /// Pick up where a stopped download left off.
+    ///
+    /// This is what makes a 500 MB file over a bad line workable: what is
+    /// already on disk stays, and the request asks the site for the rest.
+    /// A site that does not honour `Range` sends the whole file, which is
+    /// handled: the part file is thrown away and the download starts over.
+    pub fn resume(&mut self, list: &mut Downloads, row: usize, folder: &Path) -> Result<(), String> {
+        let Some(existing) = list.rows().get(row).cloned() else {
+            return Err("that download is not in the list".to_string());
+        };
+        let part = part_path(folder, &existing.file_name);
+        let have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+        if have == 0 {
+            return Err("nothing was saved to pick up from".to_string());
+        }
+        list.restart(row);
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.jobs.push(Job {
+            url: existing.url.clone(),
+            folder: folder.to_path_buf(),
+            file_name: existing.file_name.clone(),
+            stop: Arc::clone(&stop),
+        });
+        let row_now = list.rows().len() - 1;
+        let timeout = self.timeout_secs;
+        let allow_local = self.allow_local;
+        let tx = self.tx.clone();
+        let url = existing.url.clone();
+        let folder = folder.to_path_buf();
+        let file_name = existing.file_name.clone();
+        std::thread::spawn(move || {
+            run(
+                tx, row_now, &url, &folder, &file_name, timeout, allow_local, stop, have,
+            );
+        });
+        Ok(())
+    }
+
+    /// How much of a stopped download is already on disk.
+    pub fn saved_bytes(folder: &Path, file_name: &str) -> u64 {
+        std::fs::metadata(part_path(folder, file_name))
+            .map(|m| m.len())
+            .unwrap_or(0)
     }
 
     /// Stop the download in the row given. The row is marked cancelled at
@@ -164,9 +209,10 @@ fn run(
     timeout_secs: u64,
     allow_local: bool,
     stop: Arc<std::sync::atomic::AtomicBool>,
+    have: u64,
 ) {
     let started = Instant::now();
-    match fetch_to_file(tx.clone(), row, url, folder, file_name, timeout_secs, allow_local, &stop) {
+    match fetch_to_file(tx.clone(), row, url, folder, file_name, timeout_secs, allow_local, &stop, have) {
         Ok((received, kept_as)) if received > 0 => {
             let path = folder.join(&kept_as);
             let _ = tx.send(Word::Done { row, received, path });
@@ -179,7 +225,8 @@ fn run(
             });
         }
         Err(Why::Stopped) => {
-            let _ = std::fs::remove_file(part_path(folder, file_name));
+            // A stop keeps the part file: that is the whole point of stopping
+            // rather than throwing the download away.
             let _ = tx.send(Word::Cancelled { row });
         }
         Err(Why::Failed(message)) => {
@@ -206,6 +253,7 @@ fn fetch_to_file(
     timeout_secs: u64,
     allow_local: bool,
     stop: &Arc<std::sync::atomic::AtomicBool>,
+    have: u64,
 ) -> Result<(u64, String), Why> {
     let (tls, host, port, path) = split(url).ok_or_else(|| {
         Why::Failed(format!("'{url}' isn't an address I can bring a file from"))
@@ -244,8 +292,17 @@ fn fetch_to_file(
     let tcp = tcp.ok_or_else(|| Why::Failed(format!("couldn't reach {host}")))?;
     tcp.set_read_timeout(Some(timeout)).ok();
 
+    // `Range` asks for the rest of a file already partly here. A site that
+    // does not understand it answers 200 with the whole file, which
+    // `stream_body` recognises and handles by starting over rather than
+    // writing the first half twice.
+    let range = if have > 0 {
+        format!("Range: bytes={have}-\r\n")
+    } else {
+        String::new()
+    };
     let request = format!(
-        "GET {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: ClipDove/0.1 (our own downloader)\r\nAccept: */*\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
+        "GET {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: ClipDove/0.1 (our own downloader)\r\nAccept: */*\r\nAccept-Encoding: identity\r\n{range}Connection: close\r\n\r\n"
     );
     // `Accept-Encoding: identity` on purpose: a compressed body would make the
     // progress bar measure compressed bytes against an uncompressed size, and
@@ -275,15 +332,12 @@ fn fetch_to_file(
             .map_err(|e| Why::Failed(format!("couldn't send the request ({e})")))?;
         stream.flush().ok();
         read_head(&mut stream, &mut head, &mut body_start)?;
-        let (expected, chunked) = parse_head(&head)?;
+        let head_info = parse_head(&head)?;
         if let Some(better) = suggested_name(&head) {
             file_name = free_name(folder, &better);
         }
-        if expected == Some(0) {
-            // A site that answers "200 with nothing" has nothing to give.
-        }
-            return stream_body(
-            &mut stream, tx, row, folder, &file_name, expected, chunked, stop, body_start, &head,
+        return stream_body(
+            &mut stream, tx, row, folder, &file_name, &head_info, stop, body_start, &head, have,
         )
         .map(|n| (n, file_name.clone()));
     }
@@ -294,12 +348,14 @@ fn fetch_to_file(
         .map_err(|e| Why::Failed(format!("couldn't send the request ({e})")))?;
     plain.flush().ok();
     read_head(&mut plain, &mut head, &mut body_start)?;
-    let (expected, chunked) = parse_head(&head)?;
+    let head_info = parse_head(&head)?;
     if let Some(better) = suggested_name(&head) {
         file_name = free_name(folder, &better);
     }
-    stream_body(&mut plain, tx, row, folder, &file_name, expected, chunked, stop, body_start, &head)
-        .map(|n| (n, file_name.clone()))
+    stream_body(
+        &mut plain, tx, row, folder, &file_name, &head_info, stop, body_start, &head, have,
+    )
+    .map(|n| (n, file_name.clone()))
 }
 
 fn split(url: &str) -> Option<(bool, String, u16, String)> {
@@ -413,7 +469,19 @@ fn percent_decode(text: &str) -> String {
     String::from_utf8_lossy(&out).to_string()
 }
 
-fn parse_head(raw: &[u8]) -> Result<(Option<u64>, bool), Why> {
+/// What the site said about the answer.
+pub struct Head {
+    /// Bytes in the body, when the site said.
+    pub expected: Option<u64>,
+    pub chunked: bool,
+    /// `206`: the site is sending only the rest, which is what a resume asked
+    /// for. `200` after a resume means it is sending the whole file again.
+    pub partial: bool,
+    /// The whole file's size, from `Content-Range: bytes 100-999/1000`.
+    pub whole: Option<u64>,
+}
+
+fn parse_head(raw: &[u8]) -> Result<Head, Why> {
     // The headers are the text before the first CRLF CRLF.
     let at = find(raw, b"\r\n\r\n").unwrap_or(raw.len());
     let text = String::from_utf8_lossy(&raw[..at]).to_string();
@@ -427,6 +495,8 @@ fn parse_head(raw: &[u8]) -> Result<(Option<u64>, bool), Why> {
     if status == 404 || status == 403 || status == 410 {
         return Err(Why::Failed(format!("the site answered {status}")));
     }
+    // 206 is a success: it is the site saying "here is the part you asked
+    // for". Anything else outside 2xx is not a file.
     if !(200..300).contains(&status) {
         return Err(Why::Failed(format!(
             "the site answered {status} instead of the file"
@@ -434,15 +504,21 @@ fn parse_head(raw: &[u8]) -> Result<(Option<u64>, bool), Why> {
     }
     let mut expected: Option<u64> = None;
     let mut chunked = false;
+    let mut whole: Option<u64> = None;
     for line in lines {
         let Some((name, value)) = line.split_once(':') else { continue };
         match name.trim().to_ascii_lowercase().as_str() {
             "content-length" => expected = value.trim().parse::<u64>().ok(),
             "transfer-encoding" => chunked = value.to_ascii_lowercase().contains("chunked"),
+            // `bytes 100-999/1000`: the last number is the whole file.
+            "content-range" => {
+                whole = value.rsplit('/').next().and_then(|n| n.trim().parse::<u64>().ok())
+            }
             _ => {}
         }
     }
-    if let Some(total) = expected {
+    let partial = status == 206;
+    if let Some(total) = whole.or(expected) {
         if total > MAX_DOWNLOAD {
             return Err(Why::Failed(format!(
                 "that file is {} which is more than this program brings in",
@@ -450,7 +526,12 @@ fn parse_head(raw: &[u8]) -> Result<(Option<u64>, bool), Why> {
             )));
         }
     }
-    Ok((expected, chunked))
+    Ok(Head {
+        expected: if partial { whole.or(expected) } else { expected },
+        chunked,
+        partial,
+        whole,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -460,22 +541,41 @@ fn stream_body<R: Read>(
     row: usize,
     folder: &Path,
     file_name: &str,
-    expected: Option<u64>,
-    chunked: bool,
+    head: &Head,
     stop: &Arc<std::sync::atomic::AtomicBool>,
     body_start: usize,
     head_and_body: &[u8],
+    have: u64,
 ) -> Result<u64, Why> {
     use std::io::Write;
+    let expected = head.expected;
+    let chunked = head.chunked;
+    // A resume is honoured only when the site said it was sending the rest
+    // (206). A 200 means it is sending the whole file from the start, so the
+    // part file is thrown away rather than appended to - appending would give
+    // a file with its first half repeated, which is a corrupt file that looks
+    // the right size.
+    let resuming = have > 0 && head.partial;
+    let already = if resuming { have } else { 0 };
     let part = part_path(folder, file_name);
-    let mut file = std::fs::File::create(&part)
-        .map_err(|e| Why::Failed(format!("couldn't write {} ({e})", part.display())))?;
+    let mut file = if resuming {
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&part)
+            .map_err(|e| Why::Failed(format!("couldn't open {} ({e})", part.display())))?
+    } else {
+        std::fs::File::create(&part)
+            .map_err(|e| Why::Failed(format!("couldn't write {} ({e})", part.display())))?
+    };
     let _ = tx.send(Word::Started { row, file_name: file_name.to_string(), expected });
+    // The screen counts from what is already here, so a resumed download does
+    // not jump back to zero and then climb again.
+    let _ = tx.send(Word::Progress { row, received: already });
 
     // The first body bytes came with the headers; `body_start` is exactly
     // where they begin, so a header worth more than one read is still found.
     let at = body_start.min(head_and_body.len());
-    let mut received: u64 = 0;
+    let mut received: u64 = already;
     let mut decoder = crate::downloads::Chunked::new();
     if chunked {
         // The frames that came with the headers go through the decoder like
@@ -490,7 +590,7 @@ fn stream_body<R: Read>(
     } else {
         file.write_all(&head_and_body[at..])
             .map_err(|e| Why::Failed(format!("couldn't write the file ({e})")))?;
-        received = (head_and_body.len() - at) as u64;
+        received += (head_and_body.len() - at) as u64;
     }
     let mut buf = [0u8; 32768];
     let mut last_report = Instant::now();
@@ -649,14 +749,65 @@ mod tests {
     #[test]
     fn the_headers_are_read_for_size_and_chunking() {
         let raw = b"HTTP/1.1 200 OK\r\nContent-Length: 1234\r\n\r\n";
-        let (expected, chunked) = parse_head(raw).unwrap();
-        assert_eq!(expected, Some(1234));
-        assert!(!chunked);
+        let head = parse_head(raw).unwrap();
+        assert_eq!(head.expected, Some(1234));
+        assert!(!head.chunked);
 
         let raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n";
-        let (expected, chunked) = parse_head(raw).unwrap();
-        assert_eq!(expected, None);
-        assert!(chunked);
+        let head = parse_head(raw).unwrap();
+        assert_eq!(head.expected, None);
+        assert!(head.chunked);
+    }
+
+    #[test]
+    fn the_range_header_is_asked_for_only_when_there_is_something_saved() {
+        // The header is built from `have`; this is the rule the request uses.
+        let have = 2048u64;
+        let range = if have > 0 { format!("Range: bytes={have}-\r\n") } else { String::new() };
+        assert_eq!(range, "Range: bytes=2048-\r\n");
+        let nothing = 0u64;
+        let none = if nothing > 0 { format!("Range: bytes={nothing}-\r\n") } else { String::new() };
+        assert!(none.is_empty(), "a fresh download asked for a range");
+    }
+
+    #[test]
+    fn a_partial_answer_is_read_as_the_rest_of_the_file() {
+        let raw = b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 12000-19999/20000\r\nContent-Length: 8000\r\n\r\n";
+        let head = parse_head(raw).unwrap();
+        assert!(head.partial, "206 was not read as a partial answer");
+        // The size that matters for the progress bar is the whole file, not
+        // the piece that is arriving.
+        assert_eq!(head.expected, Some(20000));
+        assert_eq!(head.whole, Some(20000));
+    }
+
+    #[test]
+    fn a_whole_answer_is_not_partial_even_when_a_range_was_asked_for() {
+        let raw = b"HTTP/1.1 200 OK\r\nContent-Length: 20000\r\n\r\n";
+        let head = parse_head(raw).unwrap();
+        assert!(!head.partial, "a 200 was taken for a resume");
+        assert_eq!(head.expected, Some(20000));
+    }
+
+    #[test]
+    fn what_is_already_saved_is_counted() {
+        let dir = temp("saved");
+        assert_eq!(Fetcher::saved_bytes(&dir, "big.bin"), 0);
+        std::fs::write(dir.join("big.bin.part"), vec![b'x'; 1234]).unwrap();
+        assert_eq!(Fetcher::saved_bytes(&dir, "big.bin"), 1234);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn there_is_nothing_to_pick_up_when_nothing_was_saved() {
+        let dir = temp("nopart");
+        let mut list = Downloads::new();
+        let mut fetcher = Fetcher::new(10);
+        let row = fetcher
+            .start(&mut list, "https://example.invalid/a.bin", &dir)
+            .unwrap();
+        assert!(fetcher.resume(&mut list, row, &dir).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

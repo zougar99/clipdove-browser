@@ -31,6 +31,8 @@ pub enum Panel {
     Addons,
     /// The notes sites have left, by site, and the way to throw them away.
     Cookies,
+    /// Every shortcut, from the table in `keys`.
+    Help,
 }
 
 /// What one row of the menu does. Keeping it as a value, rather than matching
@@ -132,6 +134,10 @@ pub struct App {
     pub cache: crate::cache::Cache,
     /// Whether going Back should try the cache before the network.
     pub back_from_cache: bool,
+    /// Set for exactly one navigation by "reload, ignoring what was kept", so
+    /// the next fetch goes to the site and the cache is filled again from
+    /// what comes back.
+    pub skip_cache_once: bool,
     /// Files being brought in from the network, and where they go.
     pub fetcher: crate::fetcher::Fetcher,
     /// The folder downloads are written to.
@@ -422,6 +428,7 @@ impl App {
             typed: std::collections::HashMap::new(),
             cache,
             back_from_cache: false,
+            skip_cache_once: false,
             fetcher: crate::fetcher::Fetcher::new(20),
             download_folder,
             download_offer: None,
@@ -667,7 +674,14 @@ impl App {
         // answer costs nothing on the network and arrives instantly, which is
         // what makes Back and a re-opened tab feel immediate.
         let now = crate::storage::now_secs();
-        if let Some(entry) = self.cache.get(&url, &[], now) {
+        // "Reload, ignoring what was kept" gets exactly one request out of the
+        // cache: this one. The flag is cleared here rather than by the caller
+        // so a navigation that returns early cannot leave the next page
+        // permanently uncached.
+        let take_from_cache = !self.skip_cache_once;
+        self.skip_cache_once = false;
+        let cached = if take_from_cache { self.cache.get(&url, &[], now).cloned() } else { None };
+        if let Some(entry) = cached {
             let status = entry.status;
             let content_type = entry.content_type.clone();
             let charset = entry.charset.clone();
@@ -713,6 +727,38 @@ impl App {
             crate::net::Method::Get,
             cookie_header,
         );
+    }
+
+    /// Every shortcut, drawn from the table in `keys`.
+    ///
+    /// The list is generated rather than written out here, so it cannot say a
+    /// key does something the program does not do. That was the state before:
+    /// a `bwc://help` page written by hand, listing a `Ctrl+Tab` that was
+    /// never wired.
+    fn help_body(&mut self, ui: &mut egui::Ui) {
+        ui.label(RichText::new(
+            "Every shortcut this program has. They are read from one table, so this list and the program cannot disagree.",
+        ).small().weak());
+        ui.add_space(6.0);
+        for row in crate::keys::TABLE {
+            ui.horizontal(|ui| {
+                ui.add_sized(
+                    Vec2::new(150.0, 18.0),
+                    egui::Label::new(RichText::new(row.keys).monospace().small()),
+                );
+                ui.label(RichText::new(row.what).small());
+            });
+        }
+        ui.add_space(10.0);
+        self.group(ui, "With the mouse");
+        row_of_words(ui, "Click a link", "Open it here");
+        row_of_words(ui, "Ctrl+click a link", "Open it in a new tab");
+        row_of_words(ui, "Middle-click a tab", "Close it");
+        row_of_words(ui, "Esc", "Close the panel, the find bar, or stop a download");
+        ui.add_space(10.0);
+        ui.label(RichText::new(
+            "There is no shortcut for what this program does not have. Ctrl+P, Ctrl+S and Ctrl+U are not here because there is no printing, no saving a page, and no view-source.",
+        ).small().weak());
     }
 
     /// The notes sites have left: what each site holds, and the way to throw
@@ -1573,6 +1619,43 @@ impl App {
         let _ = std::fs::write(base.join("profiles.tsv"), self.profiles.to_text());
     }
 
+    /// Put the page area back where this tab was reading.
+    ///
+    /// Switching tabs must not scroll the tab being left: a person reading the
+    /// middle of one page and glancing at another expects to come back to the
+    /// same line, not the top.
+    fn land_on_its_own_place(&mut self) {
+        let t = self.active_tab();
+        let y = t.entries.get(t.cursor).map(|e| e.scroll).unwrap_or(0.0);
+        self.active_tab_mut().scroll_to = Some(y);
+    }
+
+    /// Ask for the page on screen again.
+    ///
+    /// `ignore_cache` is the difference between `Ctrl+R` and `Ctrl+Shift+R`:
+    /// the first may be answered from what is already here, the second always
+    /// goes to the site.
+    pub fn reload(&mut self, ignore_cache: bool) {
+        let url = self.active_tab().url.clone();
+        if url.starts_with("bwc://") {
+            // One of this program's own pages: nothing to fetch, so it is
+            // drawn again from the store.
+            let a = self.active;
+            self.navigate(a, url, false);
+            return;
+        }
+        if ignore_cache {
+            self.cache.forget(&url);
+            self.skip_cache_once = true;
+            self.status = format!(
+                "Asking {} again, ignoring what was kept.",
+                short_url(&url)
+            );
+        }
+        let a = self.active;
+        self.navigate(a, url, false);
+    }
+
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
         let ctrl = KeyboardShortcut::new(Modifiers::CTRL, Key::T);
         let ctrl_w = KeyboardShortcut::new(Modifiers::CTRL, Key::W);
@@ -1590,6 +1673,10 @@ impl App {
         let ctrl_shift_j = KeyboardShortcut::new(Modifiers::CTRL | Modifiers::SHIFT, Key::J);
         let ctrl_shift_o = KeyboardShortcut::new(Modifiers::CTRL | Modifiers::SHIFT, Key::O);
         let ctrl_shift_d = KeyboardShortcut::new(Modifiers::CTRL | Modifiers::SHIFT, Key::D);
+        let ctrl_shift_r = KeyboardShortcut::new(Modifiers::CTRL | Modifiers::SHIFT, Key::R);
+        let ctrl_slash = KeyboardShortcut::new(Modifiers::CTRL, Key::Slash);
+        let ctrl_tab = KeyboardShortcut::new(Modifiers::CTRL, Key::Tab);
+        let ctrl_shift_tab = KeyboardShortcut::new(Modifiers::CTRL | Modifiers::SHIFT, Key::Tab);
         let alt_left = KeyboardShortcut::new(Modifiers::ALT, Key::ArrowLeft);
         let alt_right = KeyboardShortcut::new(Modifiers::ALT, Key::ArrowRight);
 
@@ -1620,12 +1707,57 @@ impl App {
         if ctx.input_mut(|i| i.consume_shortcut(&ctrl_l)) {
             self.focus_address = true;
         }
+        // Reload. A page this program wrote itself has nothing to ask for, so
+        // it is just drawn again; a fetched page goes back to the site.
         if ctx.input_mut(|i| i.consume_shortcut(&ctrl_r)) {
-            let url = self.active_tab().url.clone();
-            if !url.starts_with("bwc://") {
-                let a = self.active;
-                self.navigate(a, url, false);
+            self.reload(false);
+        }
+        // Reload, ignoring what was kept. This is the one that matters when a
+        // site has changed something and the cache is still holding the old
+        // version: without it, the answer on screen cannot be made to move.
+        if ctx.input_mut(|i| i.consume_shortcut(&ctrl_shift_r)) {
+            self.reload(true);
+        }
+        // Ctrl+Tab and Ctrl+Shift+Tab walk the tabs, wrapping at the ends.
+        if ctx.input_mut(|i| i.consume_shortcut(&ctrl_tab)) {
+            if let Some(next) = crate::keys::step(self.active, self.tabs.len(), true) {
+                self.active = next;
+                self.land_on_its_own_place();
             }
+        }
+        if ctx.input_mut(|i| i.consume_shortcut(&ctrl_shift_tab)) {
+            if let Some(prev) = crate::keys::step(self.active, self.tabs.len(), false) {
+                self.active = prev;
+                self.land_on_its_own_place();
+            }
+        }
+        // Ctrl+1 to Ctrl+8, and Ctrl+9 for the last one. Read as one key at a
+        // time so the numbers do not need a row each in the shortcut list.
+        for digit in 1u8..=9 {
+            let key = match digit {
+                1 => Key::Num1,
+                2 => Key::Num2,
+                3 => Key::Num3,
+                4 => Key::Num4,
+                5 => Key::Num5,
+                6 => Key::Num6,
+                7 => Key::Num7,
+                8 => Key::Num8,
+                _ => Key::Num9,
+            };
+            let shortcut = KeyboardShortcut::new(Modifiers::CTRL, key);
+            if ctx.input_mut(|i| i.consume_shortcut(&shortcut)) {
+                let action = crate::keys::tab_digit(digit);
+                if let Some(index) = action.and_then(|a| crate::keys::tab_to_show(a, self.tabs.len())) {
+                    self.active = index;
+                    self.land_on_its_own_place();
+                }
+            }
+        }
+        // Ctrl+/ : the shortcuts, which until now were only a page nobody
+        // could find.
+        if ctx.input_mut(|i| i.consume_shortcut(&ctrl_slash)) {
+            self.panel = if self.panel == Panel::Help { Panel::None } else { Panel::Help };
         }
         if ctx.input_mut(|i| i.consume_shortcut(&ctrl_f)) {
             self.active_tab_mut().find.open = true;
@@ -1668,7 +1800,34 @@ impl App {
             self.panel = if self.dev.open { Panel::Tools } else { Panel::None };
         }
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
-            if self.active_tab().find.open {
+            // Escape stops things, in the order a person means them: the page
+            // that is opening, then the files arriving, then the panel in the
+            // way. Closing a panel while a download runs would leave the
+            // person with no idea which of the two Escape was for.
+            if self.tabs.iter().any(|t| t.loading) {
+                for t in self.tabs.iter_mut() {
+                    if t.loading {
+                        t.loading = false;
+                        t.request_id = t.request_id.wrapping_add(1);
+                        t.error = Some("stopped".to_string());
+                        t.doc.notice = Some("You stopped this page from opening.".to_string());
+                    }
+                }
+                self.status = "Stopped.".to_string();
+            } else if self.downloads.any_running() {
+                let running: Vec<usize> = self
+                    .downloads
+                    .rows()
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, d)| !d.state.is_finished())
+                    .map(|(i, _)| i)
+                    .collect();
+                for i in running {
+                    self.fetcher.stop(&mut self.downloads, i);
+                }
+                self.status = "Stopped the files that were arriving.".to_string();
+            } else if self.active_tab().find.open {
                 self.active_tab_mut().find.open = false;
             } else if self.panel != Panel::None {
                 self.panel = Panel::None;
@@ -1991,6 +2150,7 @@ impl App {
             Panel::Logins => "Saved passwords",
             Panel::Addons => "Extensions",
             Panel::Cookies => "Notes sites left",
+            Panel::Help => "Keyboard shortcuts",
             Panel::None => "",
         };
         let mut close = false;
@@ -2096,9 +2256,7 @@ impl App {
                                 self.panel = Panel::None;
                             }
                             MenuItem::Help => {
-                                let a = self.active;
-                                self.navigate(a, "bwc://help".to_string(), true);
-                                self.panel = Panel::None;
+                                self.panel = Panel::Help;
                             }
                             MenuItem::Bigger => {
                                 self.active_tab_mut().zoom = (self.active_tab().zoom * 1.1).min(2.5);
@@ -2898,6 +3056,8 @@ impl App {
                     ).small().weak());
                 } else {
                     let mut cancel: Option<usize> = None;
+                    let mut resume_row: Option<usize> = None;
+                    let mut resume_saved: u64 = 0;
                     for (i, d) in rows.iter().enumerate() {
                         ui.horizontal(|ui| {
                             ui.label(RichText::new(d.state.word()).small().weak());
@@ -2910,6 +3070,19 @@ impl App {
                             if ui.button("Stop").clicked() {
                                 cancel = Some(i);
                             }
+                            // A stopped download that left a part file can be
+                            // picked up from where it stopped.
+                            let saved = crate::fetcher::Fetcher::saved_bytes(&self.download_folder, &d.file_name);
+                            if d.state == crate::downloads::State::Cancelled && saved > 0 {
+                                ui.label(RichText::new(format!(
+                                    "{} saved — it can be picked up where it stopped.",
+                                    crate::downloads::human_bytes(saved)
+                                )).small().weak());
+                                if ui.button("Pick it up").clicked() {
+                                    resume_row = Some(i);
+                                    resume_saved = saved;
+                                }
+                            }
                         } else if !d.reason.is_empty() {
                             ui.label(RichText::new(d.reason.clone()).small().weak());
                         }
@@ -2917,6 +3090,18 @@ impl App {
                     }
                     if let Some(i) = cancel {
                         self.fetcher.stop(&mut self.downloads, i);
+                    }
+                    if let Some(i) = resume_row {
+                        let folder = self.download_folder.clone();
+                        match self.fetcher.resume(&mut self.downloads, i, &folder) {
+                            Ok(()) => {
+                                self.status = format!(
+                                    "Picking it up from {}.",
+                                    crate::downloads::human_bytes(resume_saved)
+                                );
+                            }
+                            Err(why) => self.status = why,
+                        }
                     }
                     ui.add_space(4.0);
                     if ui.button("Forget the finished ones").clicked() {
@@ -2935,6 +3120,9 @@ impl App {
             }
             Panel::Cookies => {
                 self.cookies_body(ui);
+            }
+            Panel::Help => {
+                self.help_body(ui);
             }
             Panel::Links => {
                 let links = self.active_tab().doc.links();
@@ -3490,6 +3678,17 @@ pub fn offers_a_file(url: &str) -> bool {
     let without_query = url.split(['?', '#']).next().unwrap_or("");
     let lower = without_query.to_ascii_lowercase();
     FILE_ENDS.iter().any(|end| lower.ends_with(end))
+}
+
+/// One row of "what you do" and "what happens", for the help page.
+fn row_of_words(ui: &mut egui::Ui, what: &str, happens: &str) {
+    ui.horizontal(|ui| {
+        ui.add_sized(
+            Vec2::new(150.0, 18.0),
+            egui::Label::new(RichText::new(what).monospace().small()),
+        );
+        ui.label(RichText::new(happens).small());
+    });
 }
 
 fn short_url(url: &str) -> String {

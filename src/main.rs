@@ -25,6 +25,7 @@ mod fetcher;
 mod engines;
 mod htmltext;
 mod json;
+mod keys;
 mod model;
 mod net;
 mod page;
@@ -984,6 +985,61 @@ fn main() -> eframe::Result<()> {
             "an answer marked private is never kept",
             !kept_private && private_cache.is_empty(),
             "a private answer was kept".to_string(),
+        );
+
+        // 32. The keyboard: a table, so the help page cannot lie.
+        check(
+            "every shortcut in the table is listed once",
+            {
+                let mut keys: Vec<&str> = keys::TABLE.iter().map(|r| r.keys).collect();
+                keys.sort();
+                keys.dedup();
+                keys.len() == keys::TABLE.len()
+            },
+            "a key is claimed by two rows".to_string(),
+        );
+        check(
+            "Ctrl+Tab walks the tabs and wraps at the end",
+            keys::step(2, 3, true) == Some(0) && keys::step(0, 3, false) == Some(2),
+            format!("{:?} {:?}", keys::step(2, 3, true), keys::step(0, 3, false)),
+        );
+        check(
+            "Ctrl+9 goes to the last tab, whatever the count",
+            keys::tab_digit(9) == Some(keys::Action::LastTab)
+                && keys::tab_to_show(keys::Action::LastTab, 12) == Some(11),
+            format!("{:?}", keys::tab_to_show(keys::Action::LastTab, 12)),
+        );
+        check(
+            "the help page lists the same rows the program has",
+            keys::row_for("Ctrl+Shift+R").map(|r| r.action) == Some(keys::Action::ReloadWithoutCache),
+            "Ctrl+Shift+R is not in the table".to_string(),
+        );
+
+        // 33. Reloading without the cache: the flag is used once, not kept.
+        let mut cache = cache::Cache::in_memory();
+        let now = 1_700_000_000u64;
+        cache.put(
+            "https://example.com/page",
+            "https://example.com/page",
+            200,
+            "text/html",
+            None,
+            vec![("cache-control".to_string(), "max-age=600".to_string())],
+            b"old",
+            now,
+        );
+        check(
+            "a page with a lifetime is served without a request",
+            cache.get("https://example.com/page", &[], now + 1).is_some(),
+            "it was not served".to_string(),
+        );
+        check(
+            "asking again while ignoring the cache throws the kept copy away",
+            {
+                let gone = cache.forget("https://example.com/page");
+                gone && cache.get("https://example.com/page", &[], now + 2).is_none()
+            },
+            "the kept copy survived".to_string(),
         );
 
         println!();
