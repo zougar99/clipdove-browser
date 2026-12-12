@@ -1,0 +1,42 @@
+{
+  "id": "ev_53780def7232d7740bd10bee62dfe117d69c3399f1c3e79629cea6567a991e48",
+  "subject": {
+    "kind": "pe",
+    "sha256": "86f6a443eb50c7b4b8213a324f05d3751054b6b3d8410b11847bf88bd8eeb1e8",
+    "name": "waterfox.exe"
+  },
+  "operation": "native_strings_find",
+  "params": {
+    "case_sensitive": false,
+    "limit": 60,
+    "mode": "literal",
+    "offset": 0,
+    "pattern": "-new-tab"
+  },
+  "result": {
+    "matches": [],
+    "total": 0
+  },
+  "summary": "0 strings match \"-new-tab\".",
+  "confidence": "observed",
+  "authority": "original-files",
+  "environment": {
+    "clean_room": false,
+    "engine": "builtin",
+    "engine_version": "0.7.0",
+    "host": "windows-x86_64"
+  },
+  "limitations": [
+    {
+      "code": "data_sections_only",
+      "message": "only strings stored in the file are searched (absence is not proof)"
+    }
+  ],
+  "coverage": {
+    "status": "complete",
+    "examined": 0,
+    "total": 0
+  },
+  "locations": [],
+  "links": []
+}

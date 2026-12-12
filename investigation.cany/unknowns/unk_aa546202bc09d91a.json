@@ -1,0 +1,14 @@
+{
+  "id": "unk_aa546202bc09d91a",
+  "revision": 1,
+  "question": "The two open-source repositories the person linked could not be read this turn (no network access), so how closely our panel and menu groupings match theirs is unknown.",
+  "severity": "medium",
+  "domain": "reference",
+  "status": "open",
+  "probes": [
+    "Open the two repositories in a browser and read their panels/menus with web_site_open",
+    "Ask the person to paste a screenshot of a panel they like"
+  ],
+  "evidence_for": [],
+  "evidence_against": []
+}

@@ -1,0 +1,74 @@
+{
+  "id": "ev_714dfa7497a1c2de0d7369a94a00c54debd3708746ecd9f05fc388647c36493d",
+  "subject": {
+    "kind": "pe",
+    "sha256": "3da37274b8890ce763f6946c7d96c0db2bc5ddc8f1d485e2382f2f46237a2640",
+    "name": "xul.dll"
+  },
+  "operation": "native_bytes_find",
+  "params": {
+    "encoding": "utf8",
+    "limit": 10,
+    "offset": 0,
+    "path": "C:\\Program Files\\Waterfox\\xul.dll",
+    "pattern": null,
+    "text": "sessionhistory.max_entries"
+  },
+  "result": {
+    "file_size": 171075768,
+    "limit": 10,
+    "match_cap_reached": false,
+    "matches": [
+      {
+        "address": "0x188dc06c0",
+        "bytes": "73657373696f6e686973746f72792e6d61785f656e7472696573",
+        "file_offset": 148634304,
+        "file_offset_hex": "0x8dbfac0",
+        "length": 26,
+        "matched": "utf8",
+        "section": ".rdata"
+      }
+    ],
+    "native_container": "pe",
+    "offset": 0,
+    "path": "C:\\Program Files\\Waterfox\\xul.dll",
+    "searched_for": [
+      {
+        "kind": "utf8",
+        "length": 26
+      }
+    ],
+    "total_matches": 1
+  },
+  "summary": "1 match(es) for utf8 in xul.dll; showing 1 from #0.",
+  "confidence": "observed",
+  "authority": "original-files",
+  "environment": {
+    "clean_room": false,
+    "engine": "builtin",
+    "engine_version": "0.7.0",
+    "host": "windows-x86_64"
+  },
+  "limitations": [
+    {
+      "code": "file_bytes_only",
+      "message": "The file's bytes are searched as stored: compressed, encrypted or packed regions and data built at run time are not seen, so no match is not proof of absence."
+    },
+    {
+      "code": "unmapped_regions",
+      "message": "Matches in headers, overlays or debug data that are not loaded into memory have no virtual address."
+    }
+  ],
+  "coverage": {
+    "status": "complete",
+    "examined": 1,
+    "total": 1
+  },
+  "locations": [
+    {
+      "kind": "file_offset",
+      "value": "0x8dbfac0"
+    }
+  ],
+  "links": []
+}

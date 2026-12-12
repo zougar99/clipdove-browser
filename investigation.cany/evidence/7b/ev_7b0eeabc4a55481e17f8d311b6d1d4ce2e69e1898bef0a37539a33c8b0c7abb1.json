@@ -1,0 +1,81 @@
+{
+  "id": "ev_7b0eeabc4a55481e17f8d311b6d1d4ce2e69e1898bef0a37539a33c8b0c7abb1",
+  "subject": {
+    "kind": "pe",
+    "sha256": "86f6a443eb50c7b4b8213a324f05d3751054b6b3d8410b11847bf88bd8eeb1e8",
+    "name": "waterfox.exe"
+  },
+  "operation": "native_strings_find",
+  "params": {
+    "case_sensitive": false,
+    "limit": 40,
+    "mode": "literal",
+    "offset": 0,
+    "pattern": "private"
+  },
+  "result": {
+    "matches": [
+      {
+        "address": "0x140068a58",
+        "reference_count": 2,
+        "references": [
+          {
+            "from": "0x1400056e7",
+            "function": "sub_140005220"
+          },
+          {
+            "from": "0x14001c4ee",
+            "function": "sub_14001c160"
+          }
+        ],
+        "references_capped": false,
+        "section": ".rdata",
+        "text": "private-window"
+      },
+      {
+        "address": "0x14006bec0",
+        "reference_count": 3,
+        "references": [
+          {
+            "from": "0x1400551c9",
+            "function": "sub_140054ed0"
+          },
+          {
+            "from": "0x1400551d8",
+            "function": "sub_140054ed0"
+          },
+          {
+            "from": "0x1400551e3",
+            "function": "sub_140054ed0"
+          }
+        ],
+        "references_capped": false,
+        "section": ".rdata",
+        "text": "PRIVATENETWORKCLIENTSERVER"
+      }
+    ],
+    "total": 2
+  },
+  "summary": "2 strings match \"private\".",
+  "confidence": "observed",
+  "authority": "original-files",
+  "environment": {
+    "clean_room": false,
+    "engine": "builtin",
+    "engine_version": "0.7.0",
+    "host": "windows-x86_64"
+  },
+  "limitations": [
+    {
+      "code": "data_sections_only",
+      "message": "only strings stored in the file are searched (absence is not proof)"
+    }
+  ],
+  "coverage": {
+    "status": "complete",
+    "examined": 2,
+    "total": 2
+  },
+  "locations": [],
+  "links": []
+}

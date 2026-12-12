@@ -1,0 +1,21 @@
+{
+  "id": "unk_ea6f95ab4edf26df",
+  "revision": 2,
+  "question": "Which exact tab sizing, history limit and toolbar wording does the original use? Its chrome scripts and CSS live in the engine's archives (omni.ja, 146-156 MB each), which our archive tools cannot read, and the launcher program holds none of it.",
+  "severity": "medium",
+  "domain": "ui",
+  "status": "blocked",
+  "probes": [
+    "Read the engine's default preferences out of its interface archives with a reader that handles that format"
+  ],
+  "evidence_for": [
+    "ev_714dfa7497a1c2de0d7369a94a00c54debd3708746ecd9f05fc388647c36493d",
+    "ev_3f2a69fc0d5d66a8a62c8cb0b1445946fd350a953ed602145bce144b2489797a",
+    "ev_cf5af87ee6213525a297472fc3878cf5c287b52fb7b939ff0e17200a62610a66",
+    "ev_2e2546a76dc9e7cd844a9bd55d1b2f6508461ebd05955adb54ac8268db565e56"
+  ],
+  "evidence_against": [
+    "ev_bca12a333f04c3349fa8f51c1d8b4cfa1263d2bfeb2ce0e5cc3a1a3f995c31f1"
+  ],
+  "resolution": "Not settled from the original, and kept open as a stated limitation rather than an absence. Searched the launcher (0 matches for tabMinWidth, ev_cf5af87e…) and the engine library as byte text (0 matches for tabMinWidth; 1 match for sessionhistory.max_entries whose value was not read, ev_3f2a69fc…, ev_714dfa74…). The engine's defaults live in its compressed interface archives, which our readers refuse to open (browser/omni.ja: \"doesn't carry files in any way we recognise\"). Values used instead, marked estimated in MECHANICS.md: 50 pages remembered per tab, 5,000 kept visits, tabs 96-220 px wide, 1000 px reading column, 15.5 px body text."
+}

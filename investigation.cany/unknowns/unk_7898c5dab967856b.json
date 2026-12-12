@@ -1,0 +1,16 @@
+{
+  "id": "unk_7898c5dab967856b",
+  "revision": 1,
+  "question": "How the original's own account sign-in is laid out and worded could not be read, so our account panel is our own design rather than a copy.",
+  "severity": "low",
+  "domain": "account",
+  "status": "open",
+  "probes": [
+    "Read the original's own account sign-in pages from its install folder (browser/ omni.ja is unreadable by our tools)",
+    "Ask the person whether they want a real server-side account, since building one is a separate project"
+  ],
+  "evidence_for": [],
+  "evidence_against": [
+    "ev_630c1220800e254738104f6c6a8ee6406df9a8964154552368cf63aaca4b212d"
+  ]
+}

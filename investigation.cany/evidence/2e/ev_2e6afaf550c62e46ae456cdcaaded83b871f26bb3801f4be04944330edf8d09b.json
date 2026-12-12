@@ -1,0 +1,1643 @@
+{
+  "id": "ev_2e6afaf550c62e46ae456cdcaaded83b871f26bb3801f4be04944330edf8d09b",
+  "subject": {
+    "kind": "pe",
+    "sha256": "86f6a443eb50c7b4b8213a324f05d3751054b6b3d8410b11847bf88bd8eeb1e8",
+    "name": "waterfox.exe"
+  },
+  "operation": "native_strings_browse",
+  "params": {
+    "address": null,
+    "limit": 200,
+    "offset": 0,
+    "section": null
+  },
+  "result": {
+    "strings": [
+      {
+        "address": "0x140063081",
+        "encoding": "ascii",
+        "file_offset": 399489,
+        "references": 0,
+        "section": ".rdata",
+        "text": "@Qm6t"
+      },
+      {
+        "address": "0x140065b40",
+        "encoding": "utf16le",
+        "file_offset": 410432,
+        "references": 4,
+        "section": ".rdata",
+        "text": "SOFTWARE\\BrowserWorks\\Waterfox\\Launcher"
+      },
+      {
+        "address": "0x140065b90",
+        "encoding": "utf16le",
+        "file_offset": 410512,
+        "references": 3,
+        "section": ".rdata",
+        "text": "|Launcher"
+      },
+      {
+        "address": "0x140065ba8",
+        "encoding": "utf16le",
+        "file_offset": 410536,
+        "references": 3,
+        "section": ".rdata",
+        "text": "|Browser"
+      },
+      {
+        "address": "0x140065bc0",
+        "encoding": "utf16le",
+        "file_offset": 410560,
+        "references": 2,
+        "section": ".rdata",
+        "text": "|Image"
+      },
+      {
+        "address": "0x140065bd0",
+        "encoding": "utf16le",
+        "file_offset": 410576,
+        "references": 3,
+        "section": ".rdata",
+        "text": "|Blocklist"
+      },
+      {
+        "address": "0x140065be8",
+        "encoding": "utf16le",
+        "file_offset": 410600,
+        "references": 3,
+        "section": ".rdata",
+        "text": "|LauncherCrashTime"
+      },
+      {
+        "address": "0x140065c40",
+        "encoding": "utf16le",
+        "file_offset": 410688,
+        "references": 1,
+        "section": ".rdata",
+        "text": "Waterfox Launcher"
+      },
+      {
+        "address": "0x140065c70",
+        "encoding": "utf16le",
+        "file_offset": 410736,
+        "references": 2,
+        "section": ".rdata",
+        "text": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers"
+      },
+      {
+        "address": "0x140065cf6",
+        "encoding": "utf16le",
+        "file_offset": 410870,
+        "references": 1,
+        "section": ".rdata",
+        "text": "RUNASADMIN"
+      },
+      {
+        "address": "0x140065d0c",
+        "encoding": "utf16le",
+        "file_offset": 410892,
+        "references": 4,
+        "section": ".rdata",
+        "text": "VS_VERSION_INFO"
+      },
+      {
+        "address": "0x140065d38",
+        "encoding": "ascii",
+        "file_offset": 410936,
+        "references": 1,
+        "section": ".rdata",
+        "text": "ModuleLoadInfoLayoutVersion"
+      },
+      {
+        "address": "0x140067508",
+        "encoding": "utf16le",
+        "file_offset": 417032,
+        "references": 2,
+        "section": ".rdata",
+        "text": "ntdll.dll"
+      },
+      {
+        "address": "0x140067740",
+        "encoding": "ascii",
+        "file_offset": 417600,
+        "references": 0,
+        "section": ".rdata",
+        "text": " !\"#$%&'()*+,-./0123456789:;<=>?@abcdefghijklmnopqrstuvwxyz[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+      },
+      {
+        "address": "0x140067920",
+        "encoding": "ascii",
+        "file_offset": 418080,
+        "references": 1,
+        "section": ".rdata",
+        "text": "verifier.dll"
+      },
+      {
+        "address": "0x140067bb8",
+        "encoding": "utf16le",
+        "file_offset": 418744,
+        "references": 5,
+        "section": ".rdata",
+        "text": "ntdll.dll"
+      },
+      {
+        "address": "0x140067be0",
+        "encoding": "utf16le",
+        "file_offset": 418784,
+        "references": 1,
+        "section": ".rdata",
+        "text": "\\??\\"
+      },
+      {
+        "address": "0x140067bf0",
+        "encoding": "utf16le",
+        "file_offset": 418800,
+        "references": 2,
+        "section": ".rdata",
+        "text": "\\Device\\Section"
+      },
+      {
+        "address": "0x140067c10",
+        "encoding": "utf16le",
+        "file_offset": 418832,
+        "references": 1,
+        "section": ".rdata",
+        "text": "\\windows_shell_global_counters"
+      },
+      {
+        "address": "0x140067c50",
+        "encoding": "utf16le",
+        "file_offset": 418896,
+        "references": 1,
+        "section": ".rdata",
+        "text": "\\Device\\DeviceApi"
+      },
+      {
+        "address": "0x140067c78",
+        "encoding": "utf16le",
+        "file_offset": 418936,
+        "references": 1,
+        "section": ".rdata",
+        "text": "ALPC Port"
+      },
+      {
+        "address": "0x140067c90",
+        "encoding": "utf16le",
+        "file_offset": 418960,
+        "references": 5,
+        "section": ".rdata",
+        "text": "ntdll.dl@"
+      },
+      {
+        "address": "0x140067ca8",
+        "encoding": "utf16le",
+        "file_offset": 418984,
+        "references": 4,
+        "section": ".rdata",
+        "text": "ntdll.dll"
+      },
+      {
+        "address": "0x140067d20",
+        "encoding": "utf16le",
+        "file_offset": 419104,
+        "references": 9,
+        "section": ".rdata",
+        "text": "ntdll.dll"
+      },
+      {
+        "address": "0x140067d38",
+        "encoding": "utf16le",
+        "file_offset": 419128,
+        "references": 1,
+        "section": ".rdata",
+        "text": "kernel32.dll"
+      },
+      {
+        "address": "0x140067e70",
+        "encoding": "utf16le",
+        "file_offset": 419440,
+        "references": 2,
+        "section": ".rdata",
+        "text": "ntdll.dll"
+      },
+      {
+        "address": "0x140068068",
+        "encoding": "utf16le",
+        "file_offset": 419944,
+        "references": 1,
+        "section": ".rdata",
+        "text": "ntdll.dll"
+      },
+      {
+        "address": "0x140068080",
+        "encoding": "ascii",
+        "file_offset": 419968,
+        "references": 1,
+        "section": ".rdata",
+        "text": "kernel32.dll"
+      },
+      {
+        "address": "0x140068190",
+        "encoding": "utf16le",
+        "file_offset": 420240,
+        "references": 2,
+        "section": ".rdata",
+        "text": "kernel32ext-ms-win-ntuser-windowstation-l1-1-0"
+      },
+      {
+        "address": "0x140068490",
+        "encoding": "ascii",
+        "file_offset": 421008,
+        "references": 2,
+        "section": ".rdata",
+        "text": "0000"
+      },
+      {
+        "address": "0x1400684a0",
+        "encoding": "ascii",
+        "file_offset": 421024,
+        "references": 1,
+        "section": ".rdata",
+        "text": "csdiouxXfFeEgGaAnpv"
+      },
+      {
+        "address": "0x1400684f0",
+        "encoding": "ascii",
+        "file_offset": 421104,
+        "references": 2,
+        "section": ".rdata",
+        "text": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
+      },
+      {
+        "address": "0x1400687a0",
+        "encoding": "ascii",
+        "file_offset": 421792,
+        "references": 1,
+        "section": ".rdata",
+        "text": "memcpy"
+      },
+      {
+        "address": "0x1400687b0",
+        "encoding": "ascii",
+        "file_offset": 421808,
+        "references": 1,
+        "section": ".rdata",
+        "text": "%llu"
+      },
+      {
+        "address": "0x1400687b8",
+        "encoding": "ascii",
+        "file_offset": 421816,
+        "references": 1,
+        "section": ".rdata",
+        "text": "Next"
+      },
+      {
+        "address": "0x1400687c0",
+        "encoding": "ascii",
+        "file_offset": 421824,
+        "references": 1,
+        "section": ".rdata",
+        "text": "g_nt"
+      },
+      {
+        "address": "0x1400687c8",
+        "encoding": "ascii",
+        "file_offset": 421832,
+        "references": 1,
+        "section": ".rdata",
+        "text": "result"
+      },
+      {
+        "address": "0x1400687dc",
+        "encoding": "ascii",
+        "file_offset": 421852,
+        "references": 1,
+        "section": ".rdata",
+        "text": "wcslen"
+      },
+      {
+        "address": "0x1400687e4",
+        "encoding": "ascii",
+        "file_offset": 421860,
+        "references": 1,
+        "section": ".rdata",
+        "text": "strlen"
+      },
+      {
+        "address": "0x1400687f4",
+        "encoding": "ascii",
+        "file_offset": 421876,
+        "references": 1,
+        "section": ".rdata",
+        "text": "type"
+      },
+      {
+        "address": "0x1400687fc",
+        "encoding": "ascii",
+        "file_offset": 421884,
+        "references": 1,
+        "section": ".rdata",
+        "text": "name"
+      },
+      {
+        "address": "0x140068804",
+        "encoding": "ascii",
+        "file_offset": 421892,
+        "references": 1,
+        "section": ".rdata",
+        "text": "handle"
+      },
+      {
+        "address": "0x14006880c",
+        "encoding": "ascii",
+        "file_offset": 421900,
+        "references": 1,
+        "section": ".rdata",
+        "text": "hmod"
+      },
+      {
+        "address": "0x140068814",
+        "encoding": "ascii",
+        "file_offset": 421908,
+        "references": 1,
+        "section": ".rdata",
+        "text": "%lld"
+      },
+      {
+        "address": "0x140068828",
+        "encoding": "ascii",
+        "file_offset": 421928,
+        "references": 1,
+        "section": ".rdata",
+        "text": "PATH"
+      },
+      {
+        "address": "0x140068850",
+        "encoding": "ascii",
+        "file_offset": 421968,
+        "references": 1,
+        "section": ".rdata",
+        "text": "(nil"
+      },
+      {
+        "address": "0x140068854",
+        "encoding": "ascii",
+        "file_offset": 421972,
+        "references": 1,
+        "section": ".rdata",
+        "text": ")"
+      },
+      {
+        "address": "0x140068860",
+        "encoding": "ascii",
+        "file_offset": 421984,
+        "references": 1,
+        "section": ".rdata",
+        "text": "CONIN$"
+      },
+      {
+        "address": "0x140068870",
+        "encoding": "ascii",
+        "file_offset": 422000,
+        "references": 1,
+        "section": ".rdata",
+        "text": " vs. "
+      },
+      {
+        "address": "0x1400688b8",
+        "encoding": "ascii",
+        "file_offset": 422072,
+        "references": 1,
+        "section": ".rdata",
+        "text": "{marker.name} - "
+      },
+      {
+        "address": "0x1400688c8",
+        "encoding": "ascii",
+        "file_offset": 422088,
+        "references": 2,
+        "section": ".rdata",
+        "text": "{marker.data.name}"
+      },
+      {
+        "address": "0x1400688e0",
+        "encoding": "ascii",
+        "file_offset": 422112,
+        "references": 1,
+        "section": ".rdata",
+        "text": "{ec8030f7-c20a-464f-9b0e-13a3a9e97384}"
+      },
+      {
+        "address": "0x140068908",
+        "encoding": "ascii",
+        "file_offset": 422152,
+        "references": 1,
+        "section": ".rdata",
+        "text": "CoInitializeSecurity"
+      },
+      {
+        "address": "0x140068920",
+        "encoding": "ascii",
+        "file_offset": 422176,
+        "references": 1,
+        "section": ".rdata",
+        "text": "size <= kAllocGranularity"
+      },
+      {
+        "address": "0x140068940",
+        "encoding": "ascii",
+        "file_offset": 422208,
+        "references": 1,
+        "section": ".rdata",
+        "text": "NtQueryVirtualMemory"
+      },
+      {
+        "address": "0x140068958",
+        "encoding": "ascii",
+        "file_offset": 422232,
+        "references": 1,
+        "section": ".rdata",
+        "text": "NtProtectVirtualMemory"
+      },
+      {
+        "address": "0x140068970",
+        "encoding": "ascii",
+        "file_offset": 422256,
+        "references": 2,
+        "section": ".rdata",
+        "text": "PrefetchVirtualMemory"
+      },
+      {
+        "address": "0x140068988",
+        "encoding": "ascii",
+        "file_offset": 422280,
+        "references": 1,
+        "section": ".rdata",
+        "text": "NtAllocateVirtualMemory"
+      },
+      {
+        "address": "0x1400689a0",
+        "encoding": "ascii",
+        "file_offset": 422304,
+        "references": 1,
+        "section": ".rdata",
+        "text": "NtFreeVirtualMemory"
+      },
+      {
+        "address": "0x1400689b8",
+        "encoding": "ascii",
+        "file_offset": 422328,
+        "references": 4,
+        "section": ".rdata",
+        "text": "NtOpenKey"
+      },
+      {
+        "address": "0x1400689c8",
+        "encoding": "ascii",
+        "file_offset": 422344,
+        "references": 3,
+        "section": ".rdata",
+        "text": "NtCreateKey"
+      },
+      {
+        "address": "0x1400689d8",
+        "encoding": "ascii",
+        "file_offset": 422360,
+        "references": 1,
+        "section": ".rdata",
+        "text": "waterfox"
+      },
+      {
+        "address": "0x1400689e8",
+        "encoding": "ascii",
+        "file_offset": 422376,
+        "references": 2,
+        "section": ".rdata",
+        "text": "Waterfox"
+      },
+      {
+        "address": "0x1400689f8",
+        "encoding": "ascii",
+        "file_offset": 422392,
+        "references": 2,
+        "section": ".rdata",
+        "text": "NtOpenKeyEx"
+      },
+      {
+        "address": "0x140068a08",
+        "encoding": "ascii",
+        "file_offset": 422408,
+        "references": 3,
+        "section": ".rdata",
+        "text": "NtOpenProcessTokenEx"
+      },
+      {
+        "address": "0x140068a20",
+        "encoding": "ascii",
+        "file_offset": 422432,
+        "references": 1,
+        "section": ".rdata",
+        "text": "NtOpenThreadTokenEx"
+      },
+      {
+        "address": "0x140068a38",
+        "encoding": "ascii",
+        "file_offset": 422456,
+        "references": 1,
+        "section": ".rdata",
+        "text": "CoInitializeEx"
+      },
+      {
+        "address": "0x140068a48",
+        "encoding": "ascii",
+        "file_offset": 422472,
+        "references": 1,
+        "section": ".rdata",
+        "text": "alloc overflow"
+      },
+      {
+        "address": "0x140068a58",
+        "encoding": "ascii",
+        "file_offset": 422488,
+        "references": 2,
+        "section": ".rdata",
+        "text": "private-window"
+      },
+      {
+        "address": "0x140068a68",
+        "encoding": "ascii",
+        "file_offset": 422504,
+        "references": 1,
+        "section": ".rdata",
+        "text": "GetForegroundWindow"
+      },
+      {
+        "address": "0x140068a80",
+        "encoding": "ascii",
+        "file_offset": 422528,
+        "references": 1,
+        "section": ".rdata",
+        "text": "data.size() > 0u"
+      },
+      {
+        "address": "0x140068a98",
+        "encoding": "ascii",
+        "file_offset": 422552,
+        "references": 1,
+        "section": ".rdata",
+        "text": "disabledynamicblocklist"
+      },
+      {
+        "address": "0x140068ab0",
+        "encoding": "ascii",
+        "file_offset": 422576,
+        "references": 1,
+        "section": ".rdata",
+        "text": "\\dependentlibs.list"
+      },
+      {
+        "address": "0x140068ac8",
+        "encoding": "ascii",
+        "file_offset": 422600,
+        "references": 1,
+        "section": ".rdata",
+        "text": "dependentlibs.list"
+      },
+      {
+        "address": "0x140068ae0",
+        "encoding": "ascii",
+        "file_offset": 422624,
+        "references": 1,
+        "section": ".rdata",
+        "text": "first <= last"
+      },
+      {
+        "address": "0x140068af0",
+        "encoding": "ascii",
+        "file_offset": 422640,
+        "references": 1,
+        "section": ".rdata",
+        "text": "remote-debugging-port"
+      },
+      {
+        "address": "0x140068b08",
+        "encoding": "ascii",
+        "file_offset": 422664,
+        "references": 1,
+        "section": ".rdata",
+        "text": "g_sentinel_value_start"
+      },
+      {
+        "address": "0x140068b20",
+        "encoding": "ascii",
+        "file_offset": 422688,
+        "references": 2,
+        "section": ".rdata",
+        "text": "invalid hash bucket count"
+      },
+      {
+        "address": "0x140068b40",
+        "encoding": "ascii",
+        "file_offset": 422720,
+        "references": 1,
+        "section": ".rdata",
+        "text": "IsUserCetAvailableInEnvironment"
+      },
+      {
+        "address": "0x140068b60",
+        "encoding": "ascii",
+        "file_offset": 422752,
+        "references": 1,
+        "section": ".rdata",
+        "text": "VirtualProtect"
+      },
+      {
+        "address": "0x140068b70",
+        "encoding": "ascii",
+        "file_offset": 422768,
+        "references": 3,
+        "section": ".rdata",
+        "text": "NtQueryObject"
+      },
+      {
+        "address": "0x140068b80",
+        "encoding": "ascii",
+        "file_offset": 422784,
+        "references": 1,
+        "section": ".rdata",
+        "text": "GetStockObject"
+      },
+      {
+        "address": "0x140068b90",
+        "encoding": "ascii",
+        "file_offset": 422800,
+        "references": 1,
+        "section": ".rdata",
+        "text": "NtDuplicateObject"
+      },
+      {
+        "address": "0x140068ba8",
+        "encoding": "ascii",
+        "file_offset": 422824,
+        "references": 1,
+        "section": ".rdata",
+        "text": "NtWaitForSingleObject"
+      },
+      {
+        "address": "0x140068bc0",
+        "encoding": "ascii",
+        "file_offset": 422848,
+        "references": 1,
+        "section": ".rdata",
+        "text": "NtSignalAndWaitForSingleObject"
+      },
+      {
+        "address": "0x140068be0",
+        "encoding": "ascii",
+        "file_offset": 422880,
+        "references": 1,
+        "section": ".rdata",
+        "text": "DirectoryExists"
+      },
+      {
+        "address": "0x140068bf0",
+        "encoding": "ascii",
+        "file_offset": 422896,
+        "references": 1,
+        "section": ".rdata",
+        "text": "PathExists"
+      },
+      {
+        "address": "0x140068c00",
+        "encoding": "ascii",
+        "file_offset": 422912,
+        "references": 1,
+        "section": ".rdata",
+        "text": "NtQueryInformationProcess"
+      },
+      {
+        "address": "0x140068c20",
+        "encoding": "ascii",
+        "file_offset": 422944,
+        "references": 1,
+        "section": ".rdata",
+        "text": "NtOpenProcess"
+      },
+      {
+        "address": "0x140068c30",
+        "encoding": "ascii",
+        "file_offset": 422960,
+        "references": 1,
+        "section": ".rdata",
+        "text": "success"
+      },
+      {
+        "address": "0x140068c38",
+        "encoding": "ascii",
+        "file_offset": 422968,
+        "references": 0,
+        "section": ".rdata",
+        "text": "Bad optional access"
+      },
+      {
+        "address": "0x140068c50",
+        "encoding": "ascii",
+        "file_offset": 422992,
+        "references": 1,
+        "section": ".rdata",
+        "text": "PathHasAccess"
+      },
+      {
+        "address": "0x140068c60",
+        "encoding": "ascii",
+        "file_offset": 423008,
+        "references": 1,
+        "section": ".rdata",
+        "text": "g_interceptions"
+      },
+      {
+        "address": "0x140068c70",
+        "encoding": "ascii",
+        "file_offset": 423024,
+        "references": 1,
+        "section": ".rdata",
+        "text": "g_shared_startup_mitigations"
+      },
+      {
+        "address": "0x140068c90",
+        "encoding": "ascii",
+        "file_offset": 423056,
+        "references": 1,
+        "section": ".rdata",
+        "text": "g_shared_delayed_mitigations"
+      },
+      {
+        "address": "0x140068cb0",
+        "encoding": "ascii",
+        "file_offset": 423088,
+        "references": 1,
+        "section": ".rdata",
+        "text": "g_originals"
+      },
+      {
+        "address": "0x140068cc0",
+        "encoding": "ascii",
+        "file_offset": 423104,
+        "references": 1,
+        "section": ".rdata",
+        "text": "BrowserWorks"
+      },
+      {
+        "address": "0x140068cd0",
+        "encoding": "ascii",
+        "file_offset": 423120,
+        "references": 1,
+        "section": ".rdata",
+        "text": "XUL_APP_FILE=%s"
+      },
+      {
+        "address": "0x140068ce0",
+        "encoding": "ascii",
+        "file_offset": 423136,
+        "references": 1,
+        "section": ".rdata",
+        "text": "%s:%d: %s"
+      },
+      {
+        "address": "0x140068cf0",
+        "encoding": "ascii",
+        "file_offset": 423152,
+        "references": 1,
+        "section": ".rdata",
+        "text": "CreateDirectoryAndGetError"
+      },
+      {
+        "address": "0x140068d10",
+        "encoding": "ascii",
+        "file_offset": 423184,
+        "references": 1,
+        "section": ".rdata",
+        "text": "RtlNtStatusToDosError"
+      },
+      {
+        "address": "0x140068d28",
+        "encoding": "ascii",
+        "file_offset": 423208,
+        "references": 1,
+        "section": ".rdata",
+        "text": "WindowsVersion-minor"
+      },
+      {
+        "address": "0x140068d40",
+        "encoding": "ascii",
+        "file_offset": 423232,
+        "references": 1,
+        "section": ".rdata",
+        "text": "WindowsVersion-major"
+      },
+      {
+        "address": "0x140068d58",
+        "encoding": "ascii",
+        "file_offset": 423256,
+        "references": 1,
+        "section": ".rdata",
+        "text": "wait-for-browser"
+      },
+      {
+        "address": "0x140068d70",
+        "encoding": "ascii",
+        "file_offset": 423280,
+        "references": 3,
+        "section": ".rdata",
+        "text": "browser"
+      },
+      {
+        "address": "0x140068d78",
+        "encoding": "ascii",
+        "file_offset": 423288,
+        "references": 2,
+        "section": ".rdata",
+        "text": "GetHandleVerifier"
+      },
+      {
+        "address": "0x140068d90",
+        "encoding": "ascii",
+        "file_offset": 423312,
+        "references": 1,
+        "section": ".rdata",
+        "text": "force-launcher"
+      },
+      {
+        "address": "0x140068da0",
+        "encoding": "ascii",
+        "file_offset": 423328,
+        "references": 1,
+        "section": ".rdata",
+        "text": "Tried to RegisterCallback without an AtExitManager"
+      },
+      {
+        "address": "0x140068dd8",
+        "encoding": "ascii",
+        "file_offset": 423384,
+        "references": 1,
+        "section": ".rdata",
+        "text": "baseprofiler::AddMarkerToBuffer"
+      },
+      {
+        "address": "0x140068df8",
+        "encoding": "ascii",
+        "file_offset": 423416,
+        "references": 7,
+        "section": ".rdata",
+        "text": "..\\..\\..\\..\\browser\\app\\winlauncher\\DllBlocklistInit.cpp"
+      },
+      {
+        "address": "0x140068e38",
+        "encoding": "ascii",
+        "file_offset": 423480,
+        "references": 13,
+        "section": ".rdata",
+        "text": "..\\..\\..\\..\\toolkit\\xre\\LauncherRegistryInfo.cpp"
+      },
+      {
+        "address": "0x140068e70",
+        "encoding": "ascii",
+        "file_offset": 423536,
+        "references": 6,
+        "section": ".rdata",
+        "text": "..\\..\\..\\..\\browser\\app\\winlauncher\\LauncherProcessWin.cpp"
+      },
+      {
+        "address": "0x140068eb0",
+        "encoding": "ascii",
+        "file_offset": 423600,
+        "references": 10,
+        "section": ".rdata",
+        "text": "..\\..\\..\\..\\browser\\app\\winlauncher\\LaunchUnelevated.cpp"
+      },
+      {
+        "address": "0x140068ef0",
+        "encoding": "ascii",
+        "file_offset": 423664,
+        "references": 1,
+        "section": ".rdata",
+        "text": "Incorrect number of arguments passed to -app"
+      },
+      {
+        "address": "0x140068f20",
+        "encoding": "ascii",
+        "file_offset": 423712,
+        "references": 1,
+        "section": ".rdata",
+        "text": "_strnicmp"
+      },
+      {
+        "address": "0x140068f30",
+        "encoding": "ascii",
+        "file_offset": 423728,
+        "references": 1,
+        "section": ".rdata",
+        "text": "XRE_GetBootstrap"
+      },
+      {
+        "address": "0x140068f48",
+        "encoding": "ascii",
+        "file_offset": 423752,
+        "references": 1,
+        "section": ".rdata",
+        "text": "RtlDestroyHeap"
+      },
+      {
+        "address": "0x140068f58",
+        "encoding": "ascii",
+        "file_offset": 423768,
+        "references": 1,
+        "section": ".rdata",
+        "text": "RtlCreateHeap"
+      },
+      {
+        "address": "0x140068f68",
+        "encoding": "ascii",
+        "file_offset": 423784,
+        "references": 1,
+        "section": ".rdata",
+        "text": "RtlAllocateHeap"
+      },
+      {
+        "address": "0x140068f78",
+        "encoding": "ascii",
+        "file_offset": 423800,
+        "references": 1,
+        "section": ".rdata",
+        "text": "RtlFreeHeap"
+      },
+      {
+        "address": "0x140068f88",
+        "encoding": "ascii",
+        "file_offset": 423816,
+        "references": 1,
+        "section": ".rdata",
+        "text": "g_handle_closer_info"
+      },
+      {
+        "address": "0x140068fa0",
+        "encoding": "ascii",
+        "file_offset": 423840,
+        "references": 1,
+        "section": ".rdata",
+        "text": "GetSystemInfo"
+      },
+      {
+        "address": "0x140068fb0",
+        "encoding": "ascii",
+        "file_offset": 423856,
+        "references": 1,
+        "section": ".rdata",
+        "text": "unknown"
+      },
+      {
+        "address": "0x140068fb8",
+        "encoding": "ascii",
+        "file_offset": 423864,
+        "references": 1,
+        "section": ".rdata",
+        "text": "win32klockeddown"
+      },
+      {
+        "address": "0x140068fd0",
+        "encoding": "ascii",
+        "file_offset": 423888,
+        "references": 1,
+        "section": ".rdata",
+        "text": "SetThreadDescription"
+      },
+      {
+        "address": "0x140068fe8",
+        "encoding": "ascii",
+        "file_offset": 423912,
+        "references": 0,
+        "section": ".rdata",
+        "text": "unknown exception"
+      },
+      {
+        "address": "0x140069000",
+        "encoding": "ascii",
+        "file_offset": 423936,
+        "references": 1,
+        "section": ".rdata",
+        "text": "invalid string_view position"
+      },
+      {
+        "address": "0x140069020",
+        "encoding": "ascii",
+        "file_offset": 423968,
+        "references": 1,
+        "section": ".rdata",
+        "text": "invalid string position"
+      },
+      {
+        "address": "0x140069038",
+        "encoding": "ascii",
+        "file_offset": 423992,
+        "references": 1,
+        "section": ".rdata",
+        "text": "g_shared_section"
+      },
+      {
+        "address": "0x140069050",
+        "encoding": "ascii",
+        "file_offset": 424016,
+        "references": 1,
+        "section": ".rdata",
+        "text": "NtQuerySection"
+      },
+      {
+        "address": "0x140069060",
+        "encoding": "ascii",
+        "file_offset": 424032,
+        "references": 1,
+        "section": ".rdata",
+        "text": "NtOpenSection"
+      },
+      {
+        "address": "0x140069070",
+        "encoding": "ascii",
+        "file_offset": 424048,
+        "references": 2,
+        "section": ".rdata",
+        "text": "NtUnmapViewOfSection"
+      },
+      {
+        "address": "0x140069088",
+        "encoding": "ascii",
+        "file_offset": 424072,
+        "references": 3,
+        "section": ".rdata",
+        "text": "NtMapViewOfSection"
+      },
+      {
+        "address": "0x1400690a0",
+        "encoding": "ascii",
+        "file_offset": 424096,
+        "references": 5,
+        "section": ".rdata",
+        "text": "NtCreateSection"
+      },
+      {
+        "address": "0x1400690b0",
+        "encoding": "ascii",
+        "file_offset": 424112,
+        "references": 3,
+        "section": ".rdata",
+        "text": "attempting-deelevation"
+      },
+      {
+        "address": "0x1400690c8",
+        "encoding": "ascii",
+        "file_offset": 424136,
+        "references": 1,
+        "section": ".rdata",
+        "text": "MajorMinorBuildToVersion"
+      },
+      {
+        "address": "0x1400690e8",
+        "encoding": "ascii",
+        "file_offset": 424168,
+        "references": 1,
+        "section": ".rdata",
+        "text": "delta >= -offset_from_begin"
+      },
+      {
+        "address": "0x140069108",
+        "encoding": "ascii",
+        "file_offset": 424200,
+        "references": 1,
+        "section": ".rdata",
+        "text": "nsBrowserApp main"
+      },
+      {
+        "address": "0x140069120",
+        "encoding": "ascii",
+        "file_offset": 424224,
+        "references": 1,
+        "section": ".rdata",
+        "text": "process_prng_fn"
+      },
+      {
+        "address": "0x140069130",
+        "encoding": "ascii",
+        "file_offset": 424240,
+        "references": 1,
+        "section": ".rdata",
+        "text": "NtImpersonateAnonymousToken"
+      },
+      {
+        "address": "0x140069150",
+        "encoding": "ascii",
+        "file_offset": 424272,
+        "references": 1,
+        "section": ".rdata",
+        "text": "NtOpenProcessToken"
+      },
+      {
+        "address": "0x140069168",
+        "encoding": "ascii",
+        "file_offset": 424296,
+        "references": 1,
+        "section": ".rdata",
+        "text": "CreateAppContainerToken"
+      },
+      {
+        "address": "0x140069180",
+        "encoding": "ascii",
+        "file_offset": 424320,
+        "references": 1,
+        "section": ".rdata",
+        "text": "NtOpenThreadToken"
+      },
+      {
+        "address": "0x140069198",
+        "encoding": "ascii",
+        "file_offset": 424344,
+        "references": 1,
+        "section": ".rdata",
+        "text": "SpawnTargetAsyncImpl"
+      },
+      {
+        "address": "0x1400691b0",
+        "encoding": "ascii",
+        "file_offset": 424368,
+        "references": 1,
+        "section": ".rdata",
+        "text": "xpcshell"
+      },
+      {
+        "address": "0x1400691c0",
+        "encoding": "ascii",
+        "file_offset": 424384,
+        "references": 2,
+        "section": ".rdata",
+        "text": "ntdll.dll"
+      },
+      {
+        "address": "0x1400691d0",
+        "encoding": "ascii",
+        "file_offset": 424400,
+        "references": 1,
+        "section": ".rdata",
+        "text": "LdrLoadDll"
+      },
+      {
+        "address": "0x1400691e0",
+        "encoding": "ascii",
+        "file_offset": 424416,
+        "references": 1,
+        "section": ".rdata",
+        "text": "g_shared_delayed_integrity_level"
+      },
+      {
+        "address": "0x140069208",
+        "encoding": "ascii",
+        "file_offset": 424456,
+        "references": 1,
+        "section": ".rdata",
+        "text": "GenuineIntel"
+      },
+      {
+        "address": "0x140069218",
+        "encoding": "ascii",
+        "file_offset": 424472,
+        "references": 1,
+        "section": ".rdata",
+        "text": "backgroundtask"
+      },
+      {
+        "address": "0x140069228",
+        "encoding": "ascii",
+        "file_offset": 424488,
+        "references": 2,
+        "section": ".rdata",
+        "text": "TextStack"
+      },
+      {
+        "address": "0x140069238",
+        "encoding": "ascii",
+        "file_offset": 424504,
+        "references": 1,
+        "section": ".rdata",
+        "text": "handles.size() * sizeof(uint32_t) >= return_length"
+      },
+      {
+        "address": "0x140069270",
+        "encoding": "ascii",
+        "file_offset": 424560,
+        "references": 1,
+        "section": ".rdata",
+        "text": "bad array new length"
+      },
+      {
+        "address": "0x140069288",
+        "encoding": "ascii",
+        "file_offset": 424584,
+        "references": 1,
+        "section": ".rdata",
+        "text": "MakeAbsoluteFilePath"
+      },
+      {
+        "address": "0x1400692a0",
+        "encoding": "ascii",
+        "file_offset": 424608,
+        "references": 3,
+        "section": ".rdata",
+        "text": "..\\..\\..\\..\\browser\\app\\winlauncher\\SameBinary.h"
+      },
+      {
+        "address": "0x1400692d8",
+        "encoding": "ascii",
+        "file_offset": 424664,
+        "references": 3,
+        "section": ".rdata",
+        "text": "..\\..\\..\\..\\browser\\app\\winlauncher\\ProcThreadAttributes.h"
+      },
+      {
+        "address": "0x140069318",
+        "encoding": "ascii",
+        "file_offset": 424728,
+        "references": 1,
+        "section": ".rdata",
+        "text": "ProcessPrng"
+      },
+      {
+        "address": "0x140069328",
+        "encoding": "ascii",
+        "file_offset": 424744,
+        "references": 7,
+        "section": ".rdata",
+        "text": "list too long"
+      },
+      {
+        "address": "0x140069338",
+        "encoding": "ascii",
+        "file_offset": 424760,
+        "references": 2,
+        "section": ".rdata",
+        "text": "unordered_map/set too long"
+      },
+      {
+        "address": "0x140069358",
+        "encoding": "ascii",
+        "file_offset": 424792,
+        "references": 1,
+        "section": ".rdata",
+        "text": "map/set too long"
+      },
+      {
+        "address": "0x140069370",
+        "encoding": "ascii",
+        "file_offset": 424816,
+        "references": 1,
+        "section": ".rdata",
+        "text": "vector too long"
+      },
+      {
+        "address": "0x140069380",
+        "encoding": "ascii",
+        "file_offset": 424832,
+        "references": 1,
+        "section": ".rdata",
+        "text": "string too long"
+      },
+      {
+        "address": "0x140069390",
+        "encoding": "ascii",
+        "file_offset": 424848,
+        "references": 1,
+        "section": ".rdata",
+        "text": "RtlAnsiStringToUnicodeString"
+      },
+      {
+        "address": "0x1400693b0",
+        "encoding": "ascii",
+        "file_offset": 424880,
+        "references": 1,
+        "section": ".rdata",
+        "text": "RtlCompareUnicodeString"
+      },
+      {
+        "address": "0x1400693c8",
+        "encoding": "ascii",
+        "file_offset": 424904,
+        "references": 1,
+        "section": ".rdata",
+        "text": "0123456789ABCDEF0123456789abcdef"
+      },
+      {
+        "address": "0x1400693f0",
+        "encoding": "ascii",
+        "file_offset": 424944,
+        "references": 1,
+        "section": ".rdata",
+        "text": "g_shared_policy_size"
+      },
+      {
+        "address": "0x140069408",
+        "encoding": "ascii",
+        "file_offset": 424968,
+        "references": 1,
+        "section": ".rdata",
+        "text": "additional_elts <= 9223372036854775807i64 - cur_size"
+      },
+      {
+        "address": "0x140069440",
+        "encoding": "ascii",
+        "file_offset": 425024,
+        "references": 1,
+        "section": ".rdata",
+        "text": "current_offset == shared_mem_size"
+      },
+      {
+        "address": "0x140069468",
+        "encoding": "ascii",
+        "file_offset": 425064,
+        "references": 1,
+        "section": ".rdata",
+        "text": "g_delegate_data_size"
+      },
+      {
+        "address": "0x140069480",
+        "encoding": "ascii",
+        "file_offset": 425088,
+        "references": 1,
+        "section": ".rdata",
+        "text": "g_shared_IPC_size"
+      },
+      {
+        "address": "0x140069498",
+        "encoding": "ascii",
+        "file_offset": 425112,
+        "references": 1,
+        "section": ".rdata",
+        "text": "CoUninitialize"
+      },
+      {
+        "address": "0x1400694a8",
+        "encoding": "ascii",
+        "file_offset": 425128,
+        "references": 1,
+        "section": ".rdata",
+        "text": "GdiDllInitialize"
+      },
+      {
+        "address": "0x1400694c0",
+        "encoding": "ascii",
+        "file_offset": 425152,
+        "references": 1,
+        "section": ".rdata",
+        "text": "ReleaseSRWLockExclusive"
+      },
+      {
+        "address": "0x1400694d8",
+        "encoding": "ascii",
+        "file_offset": 425176,
+        "references": 1,
+        "section": ".rdata",
+        "text": "AcquireSRWLockExclusive"
+      },
+      {
+        "address": "0x1400694f0",
+        "encoding": "ascii",
+        "file_offset": 425200,
+        "references": 1,
+        "section": ".rdata",
+        "text": "state_ == State::kValue"
+      },
+      {
+        "address": "0x140069508",
+        "encoding": "ascii",
+        "file_offset": 425224,
+        "references": 1,
+        "section": ".rdata",
+        "text": "no-deelevate"
+      },
+      {
+        "address": "0x140069518",
+        "encoding": "ascii",
+        "file_offset": 425240,
+        "references": 2,
+        "section": ".rdata",
+        "text": "NtClose"
+      },
+      {
+        "address": "0x140069520",
+        "encoding": "ascii",
+        "file_offset": 425248,
+        "references": 0,
+        "section": ".rdata",
+        "text": "Closing a handle owned by something else"
+      },
+      {
+        "address": "0x140069550",
+        "encoding": "ascii",
+        "file_offset": 425296,
+        "references": 1,
+        "section": ".rdata",
+        "text": "thunk_base"
+      },
+      {
+        "address": "0x140069560",
+        "encoding": "ascii",
+        "file_offset": 425312,
+        "references": 0,
+        "section": ".rdata",
+        "text": "DuplicateHandleHook validation failure"
+      },
+      {
+        "address": "0x140069588",
+        "encoding": "ascii",
+        "file_offset": 425352,
+        "references": 0,
+        "section": ".rdata",
+        "text": "CloseHandleHook validation failure"
+      },
+      {
+        "address": "0x1400695b0",
+        "encoding": "ascii",
+        "file_offset": 425392,
+        "references": 1,
+        "section": ".rdata",
+        "text": "GetCurrentPackageFamilyName"
+      },
+      {
+        "address": "0x1400695d0",
+        "encoding": "ascii",
+        "file_offset": 425424,
+        "references": 1,
+        "section": ".rdata",
+        "text": "RtlDeriveCapabilitySidsFromName"
+      },
+      {
+        "address": "0x1400695f0",
+        "encoding": "ascii",
+        "file_offset": 425456,
+        "references": 5,
+        "section": ".rdata",
+        "text": "NtQueryAttributesFile"
+      },
+      {
+        "address": "0x140069608",
+        "encoding": "ascii",
+        "file_offset": 425480,
+        "references": 4,
+        "section": ".rdata",
+        "text": "NtQueryFullAttributesFile"
+      },
+      {
+        "address": "0x140069628",
+        "encoding": "ascii",
+        "file_offset": 425512,
+        "references": 4,
+        "section": ".rdata",
+        "text": "NtSetInformationFile"
+      },
+      {
+        "address": "0x140069640",
+        "encoding": "ascii",
+        "file_offset": 425536,
+        "references": 3,
+        "section": ".rdata",
+        "text": "NtOpenFile"
+      },
+      {
+        "address": "0x140069650",
+        "encoding": "ascii",
+        "file_offset": 425552,
+        "references": 1,
+        "section": ".rdata",
+        "text": "DoDeleteFile"
+      },
+      {
+        "address": "0x140069660",
+        "encoding": "ascii",
+        "file_offset": 425568,
+        "references": 4,
+        "section": ".rdata",
+        "text": "NtCreateFile"
+      },
+      {
+        "address": "0x140069670",
+        "encoding": "ascii",
+        "file_offset": 425584,
+        "references": 1,
+        "section": ".rdata",
+        "text": "ntdll_handle"
+      },
+      {
+        "address": "0x140069680",
+        "encoding": "ascii",
+        "file_offset": 425600,
+        "references": 0,
+        "section": ".rdata",
+        "text": "Closing an untracked handle"
+      },
+      {
+        "address": "0x1400696a0",
+        "encoding": "ascii",
+        "file_offset": 425632,
+        "references": 2,
+        "section": ".rdata",
+        "text": "DuplicateHandle"
+      },
+      {
+        "address": "0x1400696b0",
+        "encoding": "ascii",
+        "file_offset": 425648,
+        "references": 1,
+        "section": ".rdata",
+        "text": "CloseHandle"
+      },
+      {
+        "address": "0x1400696c0",
+        "encoding": "ascii",
+        "file_offset": 425664,
+        "references": 1,
+        "section": ".rdata",
+        "text": "FlushInstructionCache"
+      },
+      {
+        "address": "0x1400696d8",
+        "encoding": "ascii",
+        "file_offset": 425688,
+        "references": 1,
+        "section": ".rdata",
+        "text": "silentmode"
+      },
+      {
+        "address": "0x1400696e8",
+        "encoding": "ascii",
+        "file_offset": 425704,
+        "references": 1,
+        "section": ".rdata",
+        "text": "ApiSetQueryApiSetPresence"
+      },
+      {
+        "address": "0x140069708",
+        "encoding": "ascii",
+        "file_offset": 425736,
+        "references": 1,
+        "section": ".rdata",
+        "text": "CoCreateInstance"
+      },
+      {
+        "address": "0x140069720",
+        "encoding": "ascii",
+        "file_offset": 425760,
+        "references": 1,
+        "section": ".rdata",
+        "text": "g_sentinel_value_end"
+      },
+      {
+        "address": "0x140069738",
+        "encoding": "ascii",
+        "file_offset": 425784,
+        "references": 1,
+        "section": ".rdata",
+        "text": "WindowsVersion-build"
+      },
+      {
+        "address": "0x140069750",
+        "encoding": "ascii",
+        "file_offset": 425808,
+        "references": 1,
+        "section": ".rdata",
+        "text": "AppContainerUnregisterSid"
+      }
+    ],
+    "total": 7711
+  },
+  "summary": "7711 strings (showing 200).",
+  "confidence": "observed",
+  "authority": "original-files",
+  "environment": {
+    "clean_room": false,
+    "engine": "builtin",
+    "engine_version": "0.7.0",
+    "host": "windows-x86_64"
+  },
+  "limitations": [
+    {
+      "code": "data_sections_only",
+      "message": "strings are read from data sections; text built at run time or stored compressed isn't listed"
+    }
+  ],
+  "coverage": {
+    "status": "partial",
+    "examined": 200,
+    "total": 7711,
+    "next_offset": 200
+  },
+  "locations": [],
+  "links": []
+}

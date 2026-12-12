@@ -1,0 +1,53 @@
+{
+  "id": "ev_cbb108c16155fa64ff0d9bb8ec1f0858777b2fd3fec1f9d51d2dd70844230fdf",
+  "subject": {
+    "kind": "text",
+    "sha256": "17224c6040c70203f9228f35c345ba7f72e3be84ddbada6fb8f971c701e87e30",
+    "name": "update-settings.ini"
+  },
+  "operation": "core_text_read",
+  "params": {
+    "limit": 200,
+    "offset": 0,
+    "path": "C:\\Program Files\\Waterfox\\update-settings.ini"
+  },
+  "result": {
+    "cut_lines": [],
+    "encoding": "utf8",
+    "file_size": 116,
+    "lines": 5,
+    "more": false,
+    "offset": 0,
+    "path": "C:\\Program Files\\Waterfox\\update-settings.ini",
+    "replaced_sequences": 0,
+    "text": "; If you modify this file updates may fail.\n; Do not modify this file.\n\n[Settings]\nACCEPTED_MAR_CHANNEL_IDS=release\n",
+    "total_lines": 5
+  },
+  "summary": "update-settings.ini: lines 1–5 of 5 (UTF-8).",
+  "confidence": "observed",
+  "authority": "original-files",
+  "environment": {
+    "clean_room": false,
+    "engine": "builtin",
+    "engine_version": "0.7.0",
+    "host": "windows-x86_64"
+  },
+  "limitations": [
+    {
+      "code": "text_as_stored",
+      "message": "The file is read as text as it is stored: nothing is run, rendered or formatted, and text a program builds or downloads while it runs isn't here."
+    }
+  ],
+  "coverage": {
+    "status": "complete",
+    "examined": 5,
+    "total": 5
+  },
+  "locations": [
+    {
+      "kind": "path",
+      "value": "C:\\Program Files\\Waterfox\\update-settings.ini"
+    }
+  ],
+  "links": []
+}

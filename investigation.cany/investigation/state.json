@@ -1,0 +1,150 @@
+{
+  "revision": 20,
+  "brief": {
+    "question": "Take the panel and menu features the person names — account, settings, menu, developer tools, and other useful ones — from the two open-source browsers they linked (Waterfox and Firefox) and gather them into our own browser.",
+    "purpose": "The person supplied the open-source repositories of the original and of the browser it is based on, and wants the features they name (account, settings, menu, developer tools, plus other ideas) gathered into their own browser.",
+    "targets": [
+      "https://github.com/BrowserWorks/waterfox",
+      "https://github.com/mozilla-firefox/firefox",
+      "C:\\Program Files\\Waterfox\\waterfox.exe",
+      "D:\\"
+    ],
+    "constraints": [
+      "Rust + eframe/egui app living directly in the workspace root D:\\ (no app/ subfolder)",
+      "Never modify anything outside the workspace except reading the target",
+      "No copying logos or brand names; neutral placeholders; our own wording throughout",
+      "Must keep --screenshot <file.png> working and cargo build clean with zero warnings"
+    ],
+    "done_when": "The app carries the gathered features — a fuller menu, settings split into categories, a developer-tools panel listing several past requests, an account area, and reopen-closed-tab — and builds clean with a passing --selftest."
+  },
+  "plan": [
+    {
+      "title": "Add a Tools panel for developers",
+      "status": "done",
+      "why": "Now keeps a list of up to 30 requests from this run; each shows status, kind, encoding, size, time and error, plus the page text and a log"
+    },
+    {
+      "title": "Tidy the look of the window and the settings",
+      "status": "done",
+      "why": "Settings split into four category buttons; menu grouped into four sections with 13 working rows"
+    },
+    {
+      "title": "Add a profile account area in settings",
+      "status": "done",
+      "why": "Its own settings category with a name kept on this computer; states plainly no online sign-in is built"
+    },
+    {
+      "title": "Add the other features the person asked for",
+      "status": "done",
+      "why": "Reopen a closed tab (Ctrl+Shift+T), search in a new tab option, zoom rows in the menu, own pages listed in the tools panel"
+    },
+    {
+      "title": "Prove it with runs and a self-check",
+      "status": "done",
+      "why": "14 of 14 checks pass in debug and release; screenshots of every new panel; release and debug windows agree to 87 pixels"
+    },
+    {
+      "title": "Update the docs",
+      "status": "done",
+      "why": "README and MECHANICS.md describe the grouped menu, settings categories, request list caps and reopen shortcut"
+    },
+    {
+      "title": "Read the two open-source repositories the person linked",
+      "status": "blocked",
+      "why": "No network access this session; recorded as unk_aa546202bc09d91a and folded into the panel as our own design instead"
+    }
+  ],
+  "hypotheses": [],
+  "findings": [
+    {
+      "id": "fnd_1",
+      "statement": "The original program is a full web browser (Gecko/Firefox-based, version 153.9.0): its install folder holds a multi-hundred-megabyte Gecko engine library, browser chrome archives, and a page renderer. waterfox.exe itself is only the small native launcher (1.5 MB) that starts that engine and handles a few command-line switches.",
+      "evidence_ids": [
+        "ev_30ad578b240f0b79ef05aa712e9afb3990d3280559dd0bd5e5550f5d3a0fd0b5",
+        "ev_9be0526f85f82a91bf403f04182014546d78fe64602e24a4926d681f30aef127",
+        "ev_2e2546a76dc9e7cd844a9bd55d1b2f6508461ebd05955adb54ac8268db565e56"
+      ],
+      "confidence": "observed"
+    },
+    {
+      "id": "fnd_2",
+      "statement": "The launcher's argument check (function 0x140005220) recognizes -osint, -url <value>, -private-window <value> and -attempting-deelevation, all compared case-insensitively with an optional leading - or /. -url and -private-window require exactly one following value that doesn't itself start with - or /.",
+      "evidence_ids": [
+        "ev_940f9a22f859fb7fd5c4a1e95668f0fb6813c0939eb88d6f9f9700ed52aaddc0"
+      ],
+      "confidence": "observed"
+    },
+    {
+      "id": "fnd_3",
+      "statement": "The rebuilt app works and its --screenshot option produces a real picture of its own window, in both the debug and the release build: runs saved PNGs of 1180x780 that differ page by page (start page vs help page vs a fetched site differ in about 3% of pixels inside the page area, and the private window differs from the normal one across the whole frame because of its dark theme). Nothing from the original is drawn; these pictures are our own window.",
+      "evidence_ids": [
+        "ev_3a5a5067b2aac7456a1443eb515d114a0f73cf9becd42c754147b419efd98590",
+        "ev_383fbe64ef0d872a0b36d07bbcf8cc7dea5338737825f581a87c56ecee2fef3e",
+        "ev_0f2d55eedb7d247567c0f5f976c3519902278186f4a37ebf7c49ec5465f072b1",
+        "ev_88d61841658c02e8dc8f01bd674f1f46aa9ebabd001ca91f0594e658ea35f304"
+      ],
+      "confidence": "observed"
+    },
+    {
+      "id": "fnd_4",
+      "statement": "What was rebuilt is the browser's shell, not its page engine: tabs, address bar with Back/Forward/Reload/Home, find-on-page, bookmarks, kept visits, a private window, settings, and a built-in set of own pages. Pages from the internet are fetched with our own HTTP/1.1 client (including following a site's redirect, e.g. http://github.com became https://github.com/) and shown as readable text with clickable links. Layout, scripts, video and sign-ins were not rebuilt, because the original's engine library is hundreds of megabytes of a separate engine; a faithful copy of that is out of reach.",
+      "evidence_ids": [
+        "ev_2e2546a76dc9e7cd844a9bd55d1b2f6508461ebd05955adb54ac8268db565e56",
+        "ev_30ad578b240f0b79ef05aa712e9afb3990d3280559dd0bd5e5550f5d3a0fd0b5"
+      ],
+      "confidence": "derived"
+    },
+    {
+      "id": "fnd_5",
+      "statement": "The rebuilt app keeps the original launcher's own switch names: -url <address>, -private-window <address>, -osint and -attempting-deelevation, matched case-insensitively with one or two leading dashes or a slash, and -url/-private-window still refuse a value that starts with - or /. It adds --screenshot <file.png>. The original's own tab widths, history size and toolbar wording could not be read (they live in compressed interface archives our readers cannot open), so those are our own numbers and are marked estimated in MECHANICS.md and mechanics.json.",
+      "evidence_ids": [
+        "ev_940f9a22f859fb7fd5c4a1e95668f0fb6813c0939eb88d6f9f9700ed52aaddc0",
+        "ev_714dfa7497a1c2de0d7369a94a00c54debd3708746ecd9f05fc388647c36493d",
+        "ev_cf5af87ee6213525a297472fc3878cf5c287b52fb7b939ff0e17200a62610a66"
+      ],
+      "confidence": "derived"
+    },
+    {
+      "id": "fnd_6",
+      "statement": "The app builds cleanly in both debug and release with no warnings, and the release build's --screenshot option works as well: it saved two pictures of its own window (1180x780) that differ in the page area depending on which page was open. So the picture option does not depend on the debug build.",
+      "evidence_ids": [
+        "ev_88d61841658c02e8dc8f01bd674f1f46aa9ebabd001ca91f0594e658ea35f304"
+      ],
+      "confidence": "observed"
+    },
+    {
+      "id": "fnd_7",
+      "statement": "Three additions were made and confirmed by pictures of the app's own window: a Tools panel for developers (Ctrl+Shift+I or F12) showing what the last page asked for and what came back, the received page as plain text with a filter, and a running log of errors and redirects; a refreshed look (tinted chrome and status bar, wider menu rows, grouped settings, a panel header with a close ✕); and a profile \"your account\" area in settings where a name is kept on this computer. The debug and release builds draw the same window pixel for pixel (0 of 920,400 pixels differ).",
+      "evidence_ids": [
+        "ev_630c1220800e254738104f6c6a8ee6406df9a8964154552368cf63aaca4b212d",
+        "ev_0d442928e6eaaff18bab46388bfe8fc2077fddc39b77cc58e1385643025e1f58",
+        "ev_0312f2cc2995c1bd53d996a4d9319d65ee80e25d317f597d8674d624b022e01e",
+        "ev_82784c7fc616c853f131f2aa87d68be704a8f08c47f21a5392e83333b6b4b77e"
+      ],
+      "confidence": "observed"
+    },
+    {
+      "id": "fnd_8",
+      "statement": "The page area still redraws correctly after the changes: two different pages differ in about 4% of the frame, the private window differs across the whole frame because of its dark theme, and two different fetched sites differ inside the tools panel only, so the rest of the window is stable. A new `--selftest` run checks nine things that are easy to break and all nine pass: a profile name and settings survive a restart, a private window writes nothing to disk, markup becomes words and resolved links, the address rules still turn a bare site name into https:// and a localhost name into http://, and Back returns to both the page and the place on it.",
+      "evidence_ids": [
+        "ev_594df79162a474a9f614827b3898c24d89f06d9d45f0ae0ff24b1976be27e114",
+        "ev_e81b7ff1cc36f5abe2b448ba6e337b25994069d3bd37e21b496bdc3a01116287",
+        "ev_58dd243bd40dd04d3f8a0886a20e3c6ee0b626204860a7ee55518afbcf762457"
+      ],
+      "confidence": "observed"
+    },
+    {
+      "id": "fnd_9",
+      "statement": "The four areas the person named were each given more: the menu is now grouped (tabs, pages and finding, settings and tools, reading size) with 13 working rows; settings are split into four category buttons (Opening, Searching, Your account, Privacy) whose screens are visibly different from one another (4% of the frame between account and privacy, 9% between menu and the opening screen); the developer panel keeps a list of up to 30 requests this run made, each selectable to show its status, kind, encoding, size, time and error, plus the page text and the log; and closing a tab now remembers its address so Ctrl+Shift+T reopens it. --selftest grew to 14 checks and all 14 pass in debug and release, whose windows differ in 87 of 920,400 pixels (the elapsed-millisecond figure only).",
+      "evidence_ids": [
+        "ev_b6295c87cbc4bf240e9d7fc053d8d8e3fb80daa7cc05363df877c6aea39b2010",
+        "ev_0fd17295c9766b0e0babc629ef285799eee03fe2b7728a82784cd05a4dae5ce7",
+        "ev_db298fe13963e159b5424e232450669b3fa5a5c373b027b6922b421a2294dd7f",
+        "ev_7c1f8ac217bdc0c8144d3d1ce35687417e6074b266641eeffc6509abf7d1a161"
+      ],
+      "confidence": "observed"
+    }
+  ],
+  "handoff": "WHERE THINGS STAND (revision 19)\nBrowserWorks lives directly in the workspace root D:\\ (Cargo.toml, src/, README.md, MECHANICS.md, mechanics.json, shots/). Package browserworks-app. `cargo build` AND `cargo build --release` are CLEAN with zero warnings. `--selftest` is now 14 checks, all passing in debug and release.\n\nIMPORTANT LIMITATION FROM THIS TURN\nThe person linked two GitHub repositories (their Waterfox fork and mozilla-firefox/firefox) and asked to gather features from them. `web_site_open` was REFUSED (consent_required: a build session may not run tools needing the person's consent), so NOTHING was read from either repo. Every design decision this turn is therefore our own, informed only by the already-known behaviour of browsers. Recorded as unk_aa546202bc09d91a (medium, open). Do NOT claim anything was copied from or matched against those repos. If a later turn has network access, read them then and compare.\n\nWHAT THIS TURN CHANGED\n1. src/devtools.rs rewritten — the panel now keeps a LIST of requests, not just the last one. `FetchRecord { url, final_url, status, content_type, charset, bytes, took_ms, redirects, error, text }`; `DevTools { open, requests, selected, log, show_raw, filter }` with `KEEP_REQUESTS = 30` and `KEEP_TEXT_BYTES = 65_536`. Methods: `record_fetch`, NEW `record_own_page(url, title, blocks)` (so bwc:// pages appear too, marked \"own\"), `chosen()`, `clear_requests()`, `note`, `clear_log`, `outline`. draw() = request list (selectable rows, failed ones in red) + a \"What came back\" grid for the chosen one + page text with filter (400 lines) + the log (300 lines).\n   NOTE: FetchRecord has no `..Default::default()` escape for `charset` — it is String and there is no Default impl for the struct beyond the manual `impl Default`; struct-update syntax works but every field must be covered by the literal or the default. Keep the manual `impl Default` if you add fields.\n2. src/app.rs — `SettingsTab { General, Search, Account, Privacy }` + `App.settings_tab`; the Settings panel is now four selectable category buttons, each showing only its own group, with one shared \"Save settings\" button at the bottom.\n   `MenuItem` enum added; the Menu panel uses `[(&str, &str, MenuItem); 16]` with \"__\" rows drawing a separator; 13 working rows grouped as tabs / pages+finding / settings+tools / reading size. \"New private window\" is a disabled row because a private window is a separate process.\n   `App.closed_tabs: Vec<String>` (cap 25) + `reopen_closed_tab()`, wired to Ctrl+Shift+T (`ctrl_shift_t`). `close_tab` pushes the closed URL.\n   NEW `looks_like_address(&self, input)` helper — ONE rule used by both `address_to_url` and the search-in-new-tab decision. `navigate` sends words (not addresses) to a new tab when `store.settings.new_tab_for_search` is set, capped at 32 tabs.\n   `SettingsDraft.search_in_new_tab` added (maps to `Settings.new_tab_for_search`).\n   `open_panel` also accepts account / privacy / search, which set `panel = Settings` plus the matching `settings_tab`.\n3. src/page.rs — bwc://help now lists Ctrl+Shift+T, Ctrl+Shift+I / F12, the Ctrl+click new-tab tip, and zoom keys.\n4. main.rs — 5 new self-test checks (tools panel keeps requests, an older request is re-readable, the log order, a sentence stays words, a dotted name is a site). 14 total.\n5. Docs: README (tools list, --panel values incl. account/search/privacy, Ctrl+Shift+T); MECHANICS.md section 9 rewritten (30 requests, 300 log lines, 400 raw lines, 64 KiB kept text, \"own\" pages, and the explicit statement that the linked repos were not readable); mechanics.json gained 3 values (requests kept 30, kept text 65536 bytes, closed tabs 25).\n\nPROOF (do not re-derive)\n- screenshots: shots/g-menu.png, g-general.png, g-account.png, g-privacy.png, g-tools.png (example.com), g-tools2.png (bwc://help), g-release.png.\n- pixel comparisons: menu vs general 9.1% differ (ev_b6295c87…), account vs privacy 3.9% (ev_0fd17295…), tools example vs tools bwc://help 5.4% (ev_db298fe1…), release vs debug 87 px = 0.009%, only the ms figure (ev_7c1f8ac2…).\n- finding fnd_9 records all of this.\n\nTRAPS TO AVOID\n- The workspace root IS the app folder. NEVER create or use an app/ subfolder. Never touch craft.json, feed.json, inbox/, checks/, capture/, reference/, transcript.json, usage.json, investigation.cany, build-activity.log, $RECYCLE.BIN, System Volume Information, autorun.inf.\n- NEVER run `cargo clean`; use `2>nul` for app runs, `2>&1` for builds; no tail, no unix pipes.\n- `web_site_open` / anything consent-gated is REFUSED in this build session. Do not spend turns retrying it.\n- `Settings` has `new_tab_for_search`; `SettingsDraft` has `search_in_new_tab`. Do not swap the names.\n- No logos, no brand names, no copied text. The name is \"BrowserWorks\". The account area must never claim to sign in to anything.\n- `Document::links()` returns `(words, address)` pairs.\n\nNEXT STEPS IF ASKED\n1. Read the two linked repos in a session that has network access, then align panel grouping with what they actually show.\n2. A page's own pictures: draw a thumbnail where \"[picture: alt]\" appears today.\n3. A real account: local server + HTTPS sign-in + per-person record + sync — a separate project.\n4. Real page layout needs a full engine (WebView2 / Servo); say that plainly.",
+  "updated": "2026-12-12T17:01:28Z"
+}

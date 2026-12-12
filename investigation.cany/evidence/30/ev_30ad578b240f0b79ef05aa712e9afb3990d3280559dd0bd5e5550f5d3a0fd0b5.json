@@ -1,0 +1,640 @@
+{
+  "id": "ev_30ad578b240f0b79ef05aa712e9afb3990d3280559dd0bd5e5550f5d3a0fd0b5",
+  "subject": {
+    "kind": "directory",
+    "sha256": "4f0a91c4a0a05d77e964bafadd9d05b9466730bfe72a4649c2fba57c6249e7c2",
+    "name": "Waterfox"
+  },
+  "operation": "core_archive_show",
+  "params": {
+    "if_tampered": true,
+    "limit": 120,
+    "max_depth": 3,
+    "max_entries": 200000,
+    "max_total_bytes": 4294967296,
+    "offset": 0,
+    "path": "C:\\Program Files\\Waterfox"
+  },
+  "result": {
+    "by_kind": {
+      "binary": 9,
+      "directory": 10,
+      "javascript": 1,
+      "json": 2,
+      "pdf": 2,
+      "pe": 39,
+      "png": 4,
+      "text": 9,
+      "xml": 2
+    },
+    "containers": [],
+    "content_id": "inv_4f0a91c4a0a05d77e964bafadd9d05b9466730bfe72a4649c2fba57c6249e7c2",
+    "contradictions": [],
+    "entries": [
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "AccessibleMarshal.dll",
+        "role": "native-library",
+        "sha256": "fd7e1e621cef4f60764858c44d4e55832c574cd8c221efa61fe25f2f3acf5407",
+        "size": 33464
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "CoreMessagingXP.dll",
+        "role": "native-library",
+        "sha256": "2ac2f5bfd5cbaa0a4ce18bd13b10d3609680cb8fe1eee1b1ee74c6882ae55d67",
+        "size": 1054712
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "InstallationDirLayout.dll",
+        "role": "native-library",
+        "sha256": "af1f8b9dc3350522012f8dce170d5d5266967158dfafec1ba41ccc296d5e2967",
+        "size": 22200
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "Microsoft.InputStateManager.dll",
+        "role": "native-library",
+        "sha256": "328ec3ffc869c7bd7e964917f6f3174c5cd057b6471bc79433d3407b88cc7713",
+        "size": 468984
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "Microsoft.Internal.FrameworkUdk.dll",
+        "role": "native-library",
+        "sha256": "d1996560c720481470b839bbeb027e6118b589de7a6e8d045556f22fc7f1fb80",
+        "size": 943696
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "Microsoft.UI.Composition.OSSupport.dll",
+        "role": "native-library",
+        "sha256": "ef71c25122bafb3445fa5818f9026f41b7b5c61021e3240984faaf75dad6385a",
+        "size": 79864
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "Microsoft.UI.Input.dll",
+        "role": "native-library",
+        "sha256": "c04760e0f0b3fb44a28ef21bb820c8b644675264f7d1f989cfed26d2c3cc5926",
+        "size": 1583096
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "Microsoft.UI.Windowing.Core.dll",
+        "role": "native-library",
+        "sha256": "b40dfc4d140ffb51e4e38a7ecdf9d2720df37b66d4b3182caaa00254f67f3eef",
+        "size": 555000
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "Microsoft.UI.Windowing.dll",
+        "role": "native-library",
+        "sha256": "e956753009e129c36171b982b88ea140b0612442593ac96edc6f26c5ec2b590b",
+        "size": 563192
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "Microsoft.WindowsAppRuntime.Insights.Resource.dll",
+        "role": "native-library",
+        "sha256": "1e0ab57ff575f84dbf799cb343fcdcb8813943ea3cd2762332f4bf66900bda2a",
+        "size": 46584
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "Microsoft.WindowsAppRuntime.dll",
+        "role": "native-library",
+        "sha256": "aed2aaca31b3ea3773102d0a2aac88ada74dad2c5d8da54ef462ec25ebfa3643",
+        "size": 2612728
+      },
+      {
+        "depth": 0,
+        "kind": "text",
+        "path": "application.ini",
+        "sha256": "d8c9815996c30caef8f14f275918d168f44155b78680940c5906e3affbe003aa",
+        "size": 740
+      },
+      {
+        "depth": 0,
+        "kind": "directory",
+        "path": "browser",
+        "size": 0
+      },
+      {
+        "depth": 0,
+        "kind": "directory",
+        "path": "browser/VisualElements",
+        "size": 0
+      },
+      {
+        "depth": 0,
+        "kind": "png",
+        "path": "browser/VisualElements/PrivateBrowsing_150.png",
+        "sha256": "77b00c4d67b5e2a0fc4fac2c2cf4ec8b9e852c0940683b0462eca139fd86964a",
+        "size": 57323
+      },
+      {
+        "depth": 0,
+        "kind": "png",
+        "path": "browser/VisualElements/PrivateBrowsing_70.png",
+        "sha256": "f521152207b6948383e6ddd7f5707042fa531758369d55b99c44974f5d53fe99",
+        "size": 17004
+      },
+      {
+        "depth": 0,
+        "kind": "png",
+        "path": "browser/VisualElements/VisualElements_150.png",
+        "sha256": "a8953f786bec41ba54f6b2cbad71c9689ca3ea9cb858e3f5b823780f1ad905e7",
+        "size": 19835
+      },
+      {
+        "depth": 0,
+        "kind": "png",
+        "path": "browser/VisualElements/VisualElements_70.png",
+        "sha256": "f0f387980aa612ae10c593c48db1c2467e510206e0a46700d6725225ba35e182",
+        "size": 8008
+      },
+      {
+        "depth": 0,
+        "kind": "pdf",
+        "path": "browser/blank.pdf",
+        "sha256": "81a4b1da9df2cfe8f229abb939591b708e2a6ab7d4bc58d411ddb471d0dc3964",
+        "size": 8959
+      },
+      {
+        "depth": 0,
+        "kind": "pdf",
+        "path": "browser/confused_fox.pdf",
+        "sha256": "e2916092e9764860829db21b78ab0fbfbb22f976687e65716ba7dbc16e954ce8",
+        "size": 53103
+      },
+      {
+        "depth": 0,
+        "kind": "binary",
+        "path": "browser/omni.ja",
+        "sha256": "a0502f4a7277abe27c367b779b2e530f4bd669e9724e05ab1a7cf7c20644c3e4",
+        "size": 156553169
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "default-browser-agent.exe",
+        "sha256": "565215fd48d1eef614d5b1fbd14b3ead5c136cded4963881a94661bcacaba99e",
+        "size": 34488
+      },
+      {
+        "depth": 0,
+        "kind": "directory",
+        "path": "defaults",
+        "size": 0
+      },
+      {
+        "depth": 0,
+        "kind": "directory",
+        "path": "defaults/pref",
+        "size": 0
+      },
+      {
+        "depth": 0,
+        "kind": "javascript",
+        "path": "defaults/pref/channel-prefs.js",
+        "role": "script",
+        "sha256": "7d9d37eff1dc4e59a6437026602f1953ef58ee46ff3d81dbb8e13b0fd0bec86b",
+        "size": 429
+      },
+      {
+        "depth": 0,
+        "kind": "text",
+        "path": "dependentlibs.list",
+        "sha256": "612e53338b53449be39f2e9086e15edc7bb3e7aa56c9d65a9d53b9eb3c3cc77d",
+        "size": 55
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "dxcompiler.dll",
+        "role": "native-library",
+        "sha256": "2a6a29180d5728940203e71e4fb955dffa476d43e1c58d2f358cee44f16adfa4",
+        "size": 24501944
+      },
+      {
+        "depth": 0,
+        "kind": "directory",
+        "path": "fonts",
+        "size": 0
+      },
+      {
+        "depth": 0,
+        "kind": "text",
+        "path": "fonts/LICENSE-Noto.txt",
+        "sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
+        "size": 4301
+      },
+      {
+        "depth": 0,
+        "kind": "binary",
+        "path": "fonts/Noto-COLRv1.ttf",
+        "sha256": "b8e25ea68db82f9e4d0aee921f4420be2be39887bd5c893a2ad98710531f9d0c",
+        "size": 5038236
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "freebl3.dll",
+        "role": "native-library",
+        "sha256": "45ef62c2c6edeff4f00bd6aa78a22e82d20f34207e5011bc7ae99ab9f341bee0",
+        "size": 1162424
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "gkcodecs.dll",
+        "role": "native-library",
+        "sha256": "247256c6a8fef1de3609424689ec739294fcc63688883b5c6b4ab4555c3e705d",
+        "size": 11152056
+      },
+      {
+        "depth": 0,
+        "kind": "directory",
+        "path": "gmp-clearkey",
+        "size": 0
+      },
+      {
+        "depth": 0,
+        "kind": "directory",
+        "path": "gmp-clearkey/0.1",
+        "size": 0
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "gmp-clearkey/0.1/clearkey.dll",
+        "role": "native-library",
+        "sha256": "f175ffb12e6b84b562a10ea7ea1668cbab668c9db5e3da61c4e49d6210ff3d9b",
+        "size": 117944
+      },
+      {
+        "depth": 0,
+        "kind": "binary",
+        "path": "gmp-clearkey/0.1/clearkey.dll.sig",
+        "sha256": "6230995f9bcc0fed3a4ec7b196fc17bf874454995c0d0404fc65be546024baa0",
+        "size": 1350
+      },
+      {
+        "depth": 0,
+        "kind": "json",
+        "path": "gmp-clearkey/0.1/manifest.json",
+        "sha256": "ef47e83036753b53f59d079fef62bfedc749abdbcdb0fe16f448d9920f11114c",
+        "size": 229
+      },
+      {
+        "depth": 0,
+        "kind": "binary",
+        "path": "install.log",
+        "sha256": "294f3143e1fa82da4caa033824e13d654afc2fe2743bd97995fb5ace793d3ff9",
+        "size": 23026
+      },
+      {
+        "depth": 0,
+        "kind": "directory",
+        "path": "installation_dir_layout",
+        "size": 0
+      },
+      {
+        "depth": 0,
+        "kind": "directory",
+        "path": "installation_dir_layout/versioned",
+        "size": 0
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "installation_dir_layout/versioned/InstallationDirLayout.dll",
+        "role": "native-library",
+        "sha256": "0eec114089f9c7d4615a2f95feced3d2380221d9f411cf07c07b5e236b64d39e",
+        "size": 22200
+      },
+      {
+        "depth": 0,
+        "kind": "json",
+        "path": "installation_telemetry.json",
+        "sha256": "becb7013e160fb6b298a0e620756098f0e6bd7e89002e51af32ffae97d633249",
+        "size": 464
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "lgpllibs.dll",
+        "role": "native-library",
+        "sha256": "47de2a764a01c2074d6cc192a06f109659105a4fac3b656df100758f6408705d",
+        "size": 160952
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "libEGL.dll",
+        "role": "native-library",
+        "sha256": "6d1eedc4a3d073d9fb2d66802cd0aec71696bc556c35aa961924884a4722dca9",
+        "size": 61624
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "libGLESv2.dll",
+        "role": "native-library",
+        "sha256": "b636daf9d94ac4d2cfc3c0a03280ff82542d420e368ec64c9d2a4bc026169c77",
+        "size": 4796088
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "marshal.dll",
+        "role": "native-library",
+        "sha256": "e4f3915d528f189945490feddd031ddf7050391893cbf0c11fcf0baca692ca63",
+        "size": 522232
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "mozavcodec.dll",
+        "role": "native-library",
+        "sha256": "7f6d5443297bf6476012dc733768bc8f04cda112ab56aaf27cf679077adfcfa1",
+        "size": 4049592
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "mozavutil.dll",
+        "role": "native-library",
+        "sha256": "f4aa741ee8dd7bb3cf0f89084e5702f08c06ce0791481555dd2ebcb780b1cb1c",
+        "size": 595128
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "mozglue.dll",
+        "role": "native-library",
+        "sha256": "1d63b40dfaee6ae6a1e38958effa3aaad0ae6dd941d01c25c1c0aed3566781ed",
+        "size": 701624
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "mozinference.dll",
+        "role": "native-library",
+        "sha256": "f2184ffe517c68a2fe5dc02b1bdedca3be0602691c21d1d3206bce1426d12bfa",
+        "size": 2086072
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "msvcp140.dll",
+        "role": "native-library",
+        "sha256": "d41c88481be3dab7aaf5794c17498142e930078c52d145bf3c171f38d632f210",
+        "size": 566008
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "msvcp140_atomic_wait.dll",
+        "role": "native-library",
+        "sha256": "34fb0407b0a17ad67f34171deef3a9b344b4c9fd3fc9314f72f57ec9f5beb6d3",
+        "size": 61264
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "nmhproxy.exe",
+        "sha256": "0a7c2b3d9024120c6fab17b6189d0ecd17c427e106d77c4c27dac72812b403d7",
+        "size": 673464
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "notificationserver.dll",
+        "role": "native-library",
+        "sha256": "91f093a4d0f9bfaadd22807e8b29d5d252a7ffaddafc8873ea1a74ceacc33772",
+        "size": 61112
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "nss3.dll",
+        "role": "native-library",
+        "sha256": "fbeea58ff1b4c7a2e83950b2db8a11c26b6639b1b102ceec868a180371b7b807",
+        "size": 2714296
+      },
+      {
+        "depth": 0,
+        "kind": "binary",
+        "path": "omni.ja",
+        "sha256": "7196e79c74494f338da61c047907ab670e6da99e9cc5f2effb95dc7e7c008e43",
+        "size": 146509106
+      },
+      {
+        "depth": 0,
+        "kind": "text",
+        "path": "platform.ini",
+        "sha256": "46ad447cdf81b4ab04759e03a45ff18ac8cd00e9362e4be69bd103000b1c83e5",
+        "size": 160
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "plugin-container.exe",
+        "sha256": "33a1d88aabe11368379d0261ca8c89eda81a2fef3364bed737b4378935d83ef4",
+        "size": 172728
+      },
+      {
+        "depth": 0,
+        "kind": "binary",
+        "path": "plugin-container.exe.sig",
+        "sha256": "efae5163ee1b75d9300bfd53fdb457fa19d1e792b8473c9033701dfccc29f48d",
+        "size": 1350
+      },
+      {
+        "depth": 0,
+        "kind": "text",
+        "path": "precomplete",
+        "sha256": "e3ebe7f1d06728d838b2c5aaa19476beda857b0f75feca3513b02500c25a5a65",
+        "size": 2094
+      },
+      {
+        "depth": 0,
+        "kind": "xml",
+        "path": "private_browsing.VisualElementsManifest.xml",
+        "sha256": "9ea86a18d41112e25b17454044ac29b458f508d9814700a6f4c0f9370678f3ae",
+        "size": 559
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "private_browsing.exe",
+        "sha256": "061c55190233f82aa0137d8c0f2bdbd620dcfb96b1ec9ab9c48f8ae95b318247",
+        "size": 410808
+      },
+      {
+        "depth": 0,
+        "kind": "text",
+        "path": "removed-files",
+        "sha256": "52523da24287c4d459131c2e4818a713a732765e06e9bbba1cf353888ba34f9f",
+        "size": 16
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "softokn3.dll",
+        "role": "native-library",
+        "sha256": "08a3755358e329fa4d33d46cba7e713e80f34e76753df0dbc34a1b0ac4f54089",
+        "size": 330424
+      },
+      {
+        "depth": 0,
+        "kind": "directory",
+        "path": "uninstall",
+        "size": 0
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "uninstall/helper.exe",
+        "sha256": "73763e5ff4d328c02a5ec9b746a9089db8dba16ca51cc43bd680fde340e50ae5",
+        "size": 1368592
+      },
+      {
+        "depth": 0,
+        "kind": "binary",
+        "path": "uninstall/shortcuts_log.ini",
+        "sha256": "aa2adfbcff2874072c294934f02588b1ab4438d93d6eff121d4263a376aa7b4a",
+        "size": 362
+      },
+      {
+        "depth": 0,
+        "kind": "text",
+        "path": "uninstall/uninstall.log",
+        "sha256": "7a42fd88db5376e92e70206b615d87a35b88a4fb033a99ad5176953d29338496",
+        "size": 2007
+      },
+      {
+        "depth": 0,
+        "kind": "text",
+        "path": "update-settings.ini",
+        "sha256": "17224c6040c70203f9228f35c345ba7f72e3be84ddbada6fb8f971c701e87e30",
+        "size": 116
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "updater.exe",
+        "sha256": "360f416b485236fd8f6354e80d9351d997ed2d0144db326a12434b8789b0f652",
+        "size": 1081016
+      },
+      {
+        "depth": 0,
+        "kind": "text",
+        "path": "updater.ini",
+        "sha256": "8d3a430aafccba86fac0f26de297ad6314fe034b95363328aa45b66eddf54eb9",
+        "size": 1205
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "vcruntime140.dll",
+        "role": "native-library",
+        "sha256": "75667ac46d3a680fd33017c84b0fc120b0acf665b585441dbf61d02b12f705ce",
+        "size": 135936
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "vcruntime140_1.dll",
+        "role": "native-library",
+        "sha256": "03e5d958b2b0ba548c9a156b76f9a2489f52a11ac33facd809b20db643c2bf7d",
+        "size": 59728
+      },
+      {
+        "depth": 0,
+        "kind": "xml",
+        "path": "waterfox.VisualElementsManifest.xml",
+        "sha256": "3b25ae142729ed15f3a10ebce2621bfa07fda5e4d76850763987a064122f7ae6",
+        "size": 557
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "waterfox.exe",
+        "sha256": "86f6a443eb50c7b4b8213a324f05d3751054b6b3d8410b11847bf88bd8eeb1e8",
+        "size": 1545400
+      },
+      {
+        "depth": 0,
+        "kind": "binary",
+        "path": "waterfox.exe.sig",
+        "sha256": "9506f18e0dc327798e24ef17b1ac5313d445a4e814c666ad007252a1e86c19e8",
+        "size": 1350
+      },
+      {
+        "depth": 0,
+        "kind": "pe",
+        "path": "xul.dll",
+        "role": "native-library",
+        "sha256": "3da37274b8890ce763f6946c7d96c0db2bc5ddc8f1d485e2382f2f46237a2640",
+        "size": 171075768
+      },
+      {
+        "depth": 0,
+        "kind": "binary",
+        "path": "xul.dll.sig",
+        "sha256": "41773b1e4224cc12d325ba37eb51960d29d4ac85c8949734f8bd439ac29844fd",
+        "size": 1350
+      }
+    ],
+    "entries_total": 78,
+    "files": 68,
+    "hashed_bytes": 546490895,
+    "path": "C:\\Program Files\\Waterfox",
+    "root": "Waterfox",
+    "root_kind": "directory",
+    "truncated": false,
+    "unopened_nested": 0
+  },
+  "summary": "Waterfox (directory) holds 68 files in 78 entries; 0 nested container(s).",
+  "confidence": "observed",
+  "authority": "original-files",
+  "environment": {
+    "clean_room": false,
+    "engine": "builtin",
+    "engine_version": "0.7.0",
+    "host": "windows-x86_64"
+  },
+  "limitations": [
+    {
+      "code": "no_disk_images",
+      "message": "Disk images (DMG), installers (PKG/MSI) and compressed tarballs are listed as single files, not opened."
+    }
+  ],
+  "coverage": {
+    "status": "complete",
+    "examined": 78,
+    "total": 78
+  },
+  "locations": [
+    {
+      "kind": "path",
+      "value": "C:\\Program Files\\Waterfox"
+    }
+  ],
+  "links": []
+}

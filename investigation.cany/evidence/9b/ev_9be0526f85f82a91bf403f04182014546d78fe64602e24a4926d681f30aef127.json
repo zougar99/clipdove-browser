@@ -1,0 +1,53 @@
+{
+  "id": "ev_9be0526f85f82a91bf403f04182014546d78fe64602e24a4926d681f30aef127",
+  "subject": {
+    "kind": "text",
+    "sha256": "d8c9815996c30caef8f14f275918d168f44155b78680940c5906e3affbe003aa",
+    "name": "application.ini"
+  },
+  "operation": "core_text_read",
+  "params": {
+    "limit": 200,
+    "offset": 0,
+    "path": "C:\\Program Files\\Waterfox\\application.ini"
+  },
+  "result": {
+    "cut_lines": [],
+    "encoding": "utf8",
+    "file_size": 740,
+    "lines": 24,
+    "more": false,
+    "offset": 0,
+    "path": "C:\\Program Files\\Waterfox\\application.ini",
+    "replaced_sequences": 0,
+    "text": "; This file is not used. If you modify it and want the application to use\n; your modifications, move it under the browser/ subdirectory and start with\n; the \"-app /path/to/browser/application.ini\" argument.\n[App]\nVendor=BrowserWorks\nName=Waterfox\nRemotingName=waterfox\nVersion=153.9.0\nProfile=Waterfox\nBuildID=20261205165715\nSourceRepository=https://github.com/BrowserWorks/waterfox\nSourceStamp=0edc5ab60f1df9cae0f039a4c4de6e725714b1e9\nID={ec8030f7-c20a-464f-9b0e-13a3a9e97384}\n\n[Gecko]\nMinVersion=153.9.0\nMaxVersion=153.9.0\n\n[XRE]\nEnableProfileMigrator=1\n\n\n[AppUpdate]\nURL=https://aus.waterfox.com/update/%PRODUCT%/%DISPLAY_VERSION%/%OS%_%ARCH%/%CHANNEL%/%OS_VERSION%/%SYSTEM_CAPABILITIES%/%DISTRIBUTION%/%DISTRIBUTION_VERSION%/update.xml\n",
+    "total_lines": 24
+  },
+  "summary": "application.ini: lines 1–24 of 24 (UTF-8).",
+  "confidence": "observed",
+  "authority": "original-files",
+  "environment": {
+    "clean_room": false,
+    "engine": "builtin",
+    "engine_version": "0.7.0",
+    "host": "windows-x86_64"
+  },
+  "limitations": [
+    {
+      "code": "text_as_stored",
+      "message": "The file is read as text as it is stored: nothing is run, rendered or formatted, and text a program builds or downloads while it runs isn't here."
+    }
+  ],
+  "coverage": {
+    "status": "complete",
+    "examined": 24,
+    "total": 24
+  },
+  "locations": [
+    {
+      "kind": "path",
+      "value": "C:\\Program Files\\Waterfox\\application.ini"
+    }
+  ],
+  "links": []
+}

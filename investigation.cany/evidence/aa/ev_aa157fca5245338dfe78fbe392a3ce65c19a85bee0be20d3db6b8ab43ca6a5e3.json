@@ -1,0 +1,53 @@
+{
+  "id": "ev_aa157fca5245338dfe78fbe392a3ce65c19a85bee0be20d3db6b8ab43ca6a5e3",
+  "subject": {
+    "kind": "script",
+    "sha256": "7d9d37eff1dc4e59a6437026602f1953ef58ee46ff3d81dbb8e13b0fd0bec86b",
+    "name": "channel-prefs.js"
+  },
+  "operation": "core_text_read",
+  "params": {
+    "limit": 200,
+    "offset": 0,
+    "path": "C:\\Program Files\\Waterfox\\defaults\\pref\\channel-prefs.js"
+  },
+  "result": {
+    "cut_lines": [],
+    "encoding": "utf8",
+    "file_size": 429,
+    "lines": 9,
+    "more": false,
+    "offset": 0,
+    "path": "C:\\Program Files\\Waterfox\\defaults\\pref\\channel-prefs.js",
+    "replaced_sequences": 0,
+    "text": "/* This Source Code Form is subject to the terms of the Mozilla Public\n * License, v. 2.0. If a copy of the MPL was not distributed with this\n * file, You can obtain one at http://mozilla.org/MPL/2.0/. */\n//\n// This pref is in its own file for complex reasons. See the comment in\n// browser/app/Makefile.in, bug 756325, and bug 1431342 for details. Do not add\n// other prefs to this file.\n\npref(\"app.update.channel\", \"release\");\n",
+    "total_lines": 9
+  },
+  "summary": "channel-prefs.js: lines 1–9 of 9 (UTF-8).",
+  "confidence": "observed",
+  "authority": "original-files",
+  "environment": {
+    "clean_room": false,
+    "engine": "builtin",
+    "engine_version": "0.7.0",
+    "host": "windows-x86_64"
+  },
+  "limitations": [
+    {
+      "code": "text_as_stored",
+      "message": "The file is read as text as it is stored: nothing is run, rendered or formatted, and text a program builds or downloads while it runs isn't here."
+    }
+  ],
+  "coverage": {
+    "status": "complete",
+    "examined": 9,
+    "total": 9
+  },
+  "locations": [
+    {
+      "kind": "path",
+      "value": "C:\\Program Files\\Waterfox\\defaults\\pref\\channel-prefs.js"
+    }
+  ],
+  "links": []
+}

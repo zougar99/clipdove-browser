@@ -1,0 +1,17 @@
+{"caller":"ui","duration_ms":91,"evidence_id":"ev_2e2546a76dc9e7cd844a9bd55d1b2f6508461ebd05955adb54ac8268db565e56","kind":"tool_call","ok":true,"params":{"path":"C:\\Program Files\\Waterfox\\waterfox.exe"},"time":"2026-12-11T23:27:51Z","tool":"core_target_triage","ts":1797031671}
+{"caller":"ui","duration_ms":1,"kind":"tool_call","ok":true,"params":{},"time":"2026-12-11T23:28:32Z","tool":"project_pins_list","ts":1797031712}
+{"caller":"ui","duration_ms":7856,"error":"The program didn't show a window to picture.","error_code":"not_found","kind":"tool_call","ok":false,"params":{"output":"D:\\capture\\window.png","program":"C:\\Program Files\\Waterfox\\waterfox.exe","ui_tree":"D:\\capture\\ui-tree.json","wait_secs":15},"time":"2026-12-11T23:29:26Z","tool":"native_window_capture","ts":1797031766}
+{"caller":"ui","duration_ms":1,"kind":"tool_call","ok":true,"params":{},"time":"2026-12-11T23:29:38Z","tool":"project_pins_list","ts":1797031778}
+{"caller":"ui","duration_ms":1,"kind":"tool_call","ok":true,"params":{},"time":"2026-12-11T23:30:32Z","tool":"project_pins_list","ts":1797031832}
+{"caller":"ui","duration_ms":2,"kind":"tool_call","ok":true,"params":{},"time":"2026-12-11T23:31:31Z","tool":"project_pins_list","ts":1797031891}
+{"caller":"ui","duration_ms":1,"kind":"tool_call","ok":true,"params":{},"time":"2026-12-11T23:32:03Z","tool":"project_pins_list","ts":1797031923}
+{"caller":"ui","duration_ms":1,"kind":"tool_call","ok":true,"params":{},"time":"2026-12-11T23:32:32Z","tool":"project_pins_list","ts":1797031952}
+{"caller":"ui","duration_ms":1,"kind":"tool_call","ok":true,"params":{},"time":"2026-12-11T23:33:31Z","tool":"project_pins_list","ts":1797032011}
+{"caller":"ui","duration_ms":1,"kind":"tool_call","ok":true,"params":{},"time":"2026-12-11T23:34:31Z","tool":"project_pins_list","ts":1797032071}
+{"caller":"ui","duration_ms":1,"kind":"tool_call","ok":true,"params":{},"time":"2026-12-11T23:35:27Z","tool":"project_pins_list","ts":1797032127}
+{"caller":"ui","duration_ms":1,"kind":"tool_call","ok":true,"params":{},"time":"2026-12-11T23:36:14Z","tool":"project_pins_list","ts":1797032174}
+{"caller":"ui","duration_ms":1,"kind":"tool_call","ok":true,"params":{},"time":"2026-12-11T23:54:19Z","tool":"project_pins_list","ts":1797033259}
+{"caller":"ui","duration_ms":1,"kind":"tool_call","ok":true,"params":{},"time":"2026-12-11T23:54:21Z","tool":"project_pins_list","ts":1797033261}
+{"caller":"ui","duration_ms":47,"evidence_id":"ev_2e2546a76dc9e7cd844a9bd55d1b2f6508461ebd05955adb54ac8268db565e56","kind":"tool_call","ok":true,"params":{"path":"C:\\Program Files\\Waterfox\\waterfox.exe"},"time":"2026-12-11T23:54:21Z","tool":"core_target_triage","ts":1797033261}
+{"caller":"ui","duration_ms":12049,"error":"The program didn't show a window to picture.","error_code":"not_found","kind":"tool_call","ok":false,"params":{"output":"D:\\capture\\window.png","program":"C:\\Program Files\\Waterfox\\waterfox.exe","ui_tree":"D:\\capture\\ui-tree.json","wait_secs":15},"time":"2026-12-11T23:54:34Z","tool":"native_window_capture","ts":1797033274}
+{"caller":"ui","duration_ms":1,"kind":"tool_call","ok":true,"params":{},"time":"2026-12-11T23:58:38Z","tool":"project_pins_list","ts":1797033518}
