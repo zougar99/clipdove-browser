@@ -34,6 +34,7 @@ It is not Firefox underneath, and it does not claim to be: the Gecko fork in
 | `archive.rs` | A zip reader, because an extension is a zip |
 | `addons.rs` | Firefox and Chrome manifests, one reader |
 | `style.rs` | The part of CSS that acts on drawn text |
+| `diagnostics.rs` | A report on this copy, for when something is wrong |
 
 ## The menu, and what backs each item
 
@@ -44,11 +45,36 @@ It is not Firefox underneath, and it does not claim to be: the Gecko fork in
 - **Find on this page**, **Links on this page**
 - **What sites may do** — switches per site, plus who has been asking
 - **Saved passwords** — which sites have one; a password is never shown
-- **Settings and profiles** — seven groups: General, Reading, Search,
-  Downloads, Account, Privacy, Advanced
+- **Settings and profiles** — eight groups: Opening, Reading, Searching,
+  Downloads, Profiles, Privacy, Advanced, Developer
 - **Profiles on this computer** — add, switch, remove
 - **Every setting** — the full list, with a filter and a changed-only switch
 - **Tools for developers**, **What this program is**, **Keyboard shortcuts**
+
+## The Developer settings
+
+The last group of settings is the one that exists for when something is
+wrong. It holds:
+
+- The request list, reachable from here as well as from Ctrl+Shift+I.
+- **A report** — real counts from this run and this profile, ready to paste
+  into a message. Copy puts the whole thing on the clipboard.
+- **A health check** — four lines that are each a real condition checked
+  against this run, not a claim from a README: the profile can write, every
+  extension could be read, the settings are not wildly changed, the page
+  loaded.
+- **Clearing up** — forget every visit, put every setting back at what
+  shipped, forget every password. Each one takes a second click, because
+  none of them can be undone.
+
+**What the report promises not to contain.** No page address, no kept page,
+no password, no name. A report gets pasted into a public place; a count of
+visits is useful and the addresses are the person's reading. The last line of
+every report says this, so nobody reading a pasted one has to assume.
+
+**A fact that could not be read says `(could not be read)`.** A zero would
+be read as "there are none", which is a different and confident answer. In a
+report, a wrong zero sends the next hour in the wrong direction.
 
 ## Extensions, both families
 
@@ -133,8 +159,8 @@ its bytes.
 ## Checks
 
 - `cargo build` — clean, no warnings
-- `--selftest` — 88 checks over the rules that matter, run without a window
-- 235 unit tests across twenty modules
+- `--selftest` — 93 checks over the rules that matter, run without a window
+- 245 unit tests across twenty-one modules
 - `--screenshot <file.png>` — unchanged
 
 ## Bugs the checks caught

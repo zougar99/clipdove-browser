@@ -7,12 +7,17 @@
 // panels use more of that later.
 #![allow(dead_code)]
 
+/// The version this program says it is. One place, so the window title, the
+/// report and the about page cannot disagree.
+pub const VERSION: &str = "0.1.0";
+
 mod about_config;
 mod account;
 mod addons;
 mod app;
 mod archive;
 mod devtools;
+mod diagnostics;
 mod downloads;
 mod engines;
 mod htmltext;
@@ -781,6 +786,43 @@ fn main() -> eframe::Result<()> {
             "a stylesheet cannot make text unreadable",
             style::read("body{font-size:1px}").size.is_none(),
             "1px text was accepted".to_string(),
+        );
+
+        // 27. The report a person pastes into a message.
+        let mut report = diagnostics::Report::new();
+        report
+            .group("This copy")
+            .fact("program", "ClipDove")
+            .count("pages kept", 12)
+            .group("This profile")
+            .missing("session file");
+        report.warn("an extension could not be read");
+        let text = report.to_text("ClipDove", VERSION);
+        check(
+            "a report is written under a heading a stranger recognises",
+            text.starts_with("ClipDove") && text.contains("a report on this copy"),
+            text.lines().next().unwrap_or("").to_string(),
+        );
+        check(
+            "a count in a report is the real number",
+            text.contains("pages kept = 12"),
+            "the count is missing".to_string(),
+        );
+        check(
+            "a fact that could not be read says so rather than showing a zero",
+            text.contains("session file = (could not be read)")
+                && !text.contains("session file = 0"),
+            "it defaulted to zero".to_string(),
+        );
+        check(
+            "a report says what it deliberately left out",
+            text.contains("no page addresses") && text.contains("passwords"),
+            "the limit is not stated".to_string(),
+        );
+        check(
+            "something worth looking at is marked as such",
+            report.has_warnings() && text.contains("worth looking at first"),
+            "the warning was not marked".to_string(),
         );
 
         println!();

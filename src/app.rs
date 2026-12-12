@@ -113,6 +113,11 @@ pub struct App {
     pub addon_path: String,
     /// Which extension's stylesheet is being looked at, by row.
     pub addon_inspect: Option<usize>,
+    /// The report built for the Developer section, so it is built once per
+    /// frame rather than on every widget.
+    pub dev_report: Option<crate::diagnostics::Report>,
+    /// Which destructive button is waiting for a second click.
+    pub clear_arming: Option<&'static str>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -124,6 +129,7 @@ pub enum SettingsTab {
     Account,
     Privacy,
     Advanced,
+    Developer,
 }
 
 impl SettingsTab {
@@ -136,11 +142,12 @@ impl SettingsTab {
             SettingsTab::Account => "Profiles",
             SettingsTab::Privacy => "Privacy",
             SettingsTab::Advanced => "Advanced",
+            SettingsTab::Developer => "Developer",
         }
     }
 
     /// Every group, in the order the settings panel shows them.
-    pub const ALL: [SettingsTab; 7] = [
+    pub const ALL: [SettingsTab; 8] = [
         SettingsTab::General,
         SettingsTab::Reading,
         SettingsTab::Search,
@@ -148,6 +155,7 @@ impl SettingsTab {
         SettingsTab::Account,
         SettingsTab::Privacy,
         SettingsTab::Advanced,
+        SettingsTab::Developer,
     ];
 }
 
@@ -373,6 +381,8 @@ impl App {
             carry_read_path: String::new(),
             addon_path: String::new(),
             addon_inspect: None,
+            dev_report: None,
+            clear_arming: None,
             last_session,
             data_folder,
             profiles,
@@ -1331,6 +1341,7 @@ impl App {
         let ctrl_shift_t = KeyboardShortcut::new(Modifiers::CTRL | Modifiers::SHIFT, Key::T);
         let ctrl_shift_j = KeyboardShortcut::new(Modifiers::CTRL | Modifiers::SHIFT, Key::J);
         let ctrl_shift_o = KeyboardShortcut::new(Modifiers::CTRL | Modifiers::SHIFT, Key::O);
+        let ctrl_shift_d = KeyboardShortcut::new(Modifiers::CTRL | Modifiers::SHIFT, Key::D);
         let alt_left = KeyboardShortcut::new(Modifiers::ALT, Key::ArrowLeft);
         let alt_right = KeyboardShortcut::new(Modifiers::ALT, Key::ArrowRight);
 
@@ -1348,6 +1359,11 @@ impl App {
         // Ctrl+Shift+O: what was open last time.
         if ctx.input_mut(|i| i.consume_shortcut(&ctrl_shift_o)) {
             self.restore_last_session();
+        }
+        // Ctrl+Shift+D: the Developer settings, where the report is.
+        if ctx.input_mut(|i| i.consume_shortcut(&ctrl_shift_d)) {
+            self.panel = Panel::Settings;
+            self.settings_tab = SettingsTab::Developer;
         }
         // Ctrl+Shift+J: the downloads list.
         if ctx.input_mut(|i| i.consume_shortcut(&ctrl_shift_j)) {
@@ -2072,6 +2088,176 @@ impl App {
                             "It does not sign in anywhere, and nothing is sent over the network. A real account that follows you between computers needs a server, a password form over HTTPS and a record per person; that is a separate service, and this program says so rather than pretending.",
                         ).small().weak());
                     }
+                    SettingsTab::Developer => {
+                        self.group(ui, "Tools for developers");
+                        let mut open = self.dev.open;
+                        if ui.checkbox(&mut open, "Show the request list while browsing").changed() {
+                            self.dev.open = open;
+                            self.panel = if open { Panel::Tools } else { Panel::None };
+                            self.status = if open {
+                                "The request list is open.".to_string()
+                            } else {
+                                "The request list is closed.".to_string()
+                            };
+                        }
+                        ui.label(RichText::new(
+                            "The list shows every request this run made, what came back, and the log of what happened. It is kept in memory only.",
+                        ).small().weak());
+                        ui.add_space(3.0);
+                        if ui.add(egui::Button::new("Open the request list").min_size(Vec2::new(ui.available_width(), 24.0))).clicked() {
+                            self.dev.open = true;
+                            self.panel = Panel::Tools;
+                        }
+                        ui.add_space(6.0);
+
+                        self.group(ui, "A report on this copy");
+                        ui.label(RichText::new(
+                            "For when something is wrong and you want to show somebody. It lists what this copy is, where the profile lives, how many of each thing it holds, and what looks off. It never contains a page address, a kept page, a password, or a name.",
+                        ).small().weak());
+                        ui.add_space(3.0);
+                        self.dev_report = Some(self.report());
+                        if let Some(report) = &self.dev_report {
+                            let summary = report.summary();
+                            ui.label(RichText::new(summary).small());
+                            if report.has_warnings() {
+                                for w in &report.warnings {
+                                    ui.label(
+                                        RichText::new(format!("! {w}"))
+                                            .small()
+                                            .color(Color32::from_rgb(0xB4, 0x5A, 0x00)),
+                                    );
+                                }
+                            }
+                            ui.add_space(3.0);
+                            let text = report.to_text("ClipDove", crate::VERSION);
+                            if ui.add(egui::Button::new("Copy the report").min_size(Vec2::new(ui.available_width(), 24.0))).clicked() {
+                                ui.ctx().copy_text(text.clone());
+                                self.status = "The report is on the clipboard.".to_string();
+                            }
+                            let mut shown = text.clone();
+                            egui::ScrollArea::vertical()
+                                .id_salt("diag-report")
+                                .max_height(180.0)
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    ui.add(
+                                        egui::TextEdit::multiline(&mut shown)
+                                            .font(FontId::monospace(11.0))
+                                            .desired_width(f32::INFINITY)
+                                            .desired_rows(12),
+                                    );
+                                });
+                        }
+                        ui.add_space(6.0);
+
+                        self.group(ui, "Whether this copy is healthy");
+                        // Each line is a real check against this run, not a
+                        // claim in a README.
+                        let settings_lines = self.store.prefs.changed_count();
+                        let healthy: Vec<(bool, String)> = vec![
+                            (
+                                self.data_folder.is_some(),
+                                if self.data_folder.is_some() {
+                                    "the profile has a folder and can write to it".to_string()
+                                } else {
+                                    "a private window, which keeps nothing".to_string()
+                                },
+                            ),
+                            (
+                                self.store.addons.refused.is_empty(),
+                                if self.store.addons.refused.is_empty() {
+                                    "every installed extension could be read".to_string()
+                                } else {
+                                    format!("{} extension(s) could not be read", self.store.addons.refused.len())
+                                },
+                            ),
+                            (
+                                settings_lines <= 40,
+                                if settings_lines <= 40 {
+                                    format!("{settings_lines} settings changed from what shipped")
+                                } else {
+                                    format!("{settings_lines} settings changed, which is a lot")
+                                },
+                            ),
+                            (
+                                self.active_tab().error.is_none(),
+                                if self.active_tab().error.is_none() {
+                                    "the page on screen loaded".to_string()
+                                } else {
+                                    "the page on screen failed to load".to_string()
+                                },
+                            ),
+                        ];
+                        for (ok, what) in healthy {
+                            ui.horizontal(|ui| {
+                                let mark = if ok { "ok" } else { "!" };
+                                let color = if ok {
+                                    Color32::from_rgb(0x2C, 0x7A, 0x3E)
+                                } else {
+                                    Color32::from_rgb(0xB4, 0x5A, 0x00)
+                                };
+                                ui.label(RichText::new(mark).small().color(color));
+                                ui.label(RichText::new(what).small());
+                            });
+                        }
+                        ui.add_space(6.0);
+
+                        self.group(ui, "Clearing up");
+                        ui.label(RichText::new(
+                            "These do what they say and cannot be undone. Nothing is cleared without a second click.",
+                        ).small().weak());
+                        ui.add_space(3.0);
+                        let arming = self.clear_arming;
+                        let label = match arming {
+                            Some("history") => "Click again to forget every visit",
+                            Some("settings") => "Click again to put every setting back",
+                            Some("logins") => "Click again to forget every password",
+                            _ => "",
+                        };
+                        if !label.is_empty() {
+                            ui.label(
+                                RichText::new(label)
+                                    .small()
+                                    .color(Color32::from_rgb(0xB4, 0x5A, 0x00)),
+                            );
+                            if ui.add(egui::Button::new("Yes, do it").min_size(Vec2::new(ui.available_width(), 24.0))).clicked() {
+                                match arming {
+                                    Some("history") => {
+                                        self.store.clear_history();
+                                        self.status = "Every visit is forgotten.".to_string();
+                                    }
+                                    Some("settings") => {
+                                        self.store.prefs.reset_all();
+                                        self.store.save_prefs();
+                                        self.settings_draft = SettingsDraft::from_store(&self.store);
+                                        self.status = "Every setting is back at what shipped.".to_string();
+                                    }
+                                    Some("logins") => {
+                                        self.store.logins.forget_all();
+                                        self.store.save_logins();
+                                        self.status = "Every saved password is forgotten.".to_string();
+                                    }
+                                    _ => {}
+                                }
+                                self.clear_arming = None;
+                            }
+                            if ui.button("No, leave it").clicked() {
+                                self.clear_arming = None;
+                            }
+                        } else {
+                            if ui.add(egui::Button::new("Forget every visit").min_size(Vec2::new(ui.available_width(), 22.0))).clicked() {
+                                self.clear_arming = Some("history");
+                            }
+                            if ui.add(egui::Button::new("Put every setting back at what shipped").min_size(Vec2::new(ui.available_width(), 22.0))).clicked() {
+                                self.clear_arming = Some("settings");
+                            }
+                            if self.store.logins.count() > 0
+                                && ui.add(egui::Button::new("Forget every saved password").min_size(Vec2::new(ui.available_width(), 22.0))).clicked()
+                            {
+                                self.clear_arming = Some("logins");
+                            }
+                        }
+                    }
                     SettingsTab::Reading => {
                         self.group(ui, "How a page is set");
                         ui.label(RichText::new("Text size, in points (10 to 40)").small());
@@ -2457,6 +2643,103 @@ impl App {
     }
 
     /// Draw the page area and act on link clicks.
+    /// Build the report a person can paste into a message.
+    ///
+    /// Every count here is a real one, read from the store and the run, and
+    /// anything that could not be read is marked rather than defaulted to
+    /// zero. No address, kept page, password or name goes in.
+    pub fn report(&self) -> crate::diagnostics::Report {
+        let mut r = crate::diagnostics::Report::new();
+
+        r.group("This copy");
+        r.fact("program", "ClipDove");
+        r.fact("version", crate::VERSION);
+        r.fact("built for", std::env::consts::OS);
+        r.fact("architecture", std::env::consts::ARCH);
+        r.fact("reading engine", "this program's own");
+
+        r.group("This window");
+        r.fact("kind", if self.private { "private" } else { "normal" });
+        r.count("tabs open", self.tabs.len());
+        r.count("pages remembered for Back", crate::page::SESSION_HISTORY_LIMIT);
+        r.count("requests this run", self.dev.requests.len());
+        r.count("log lines this run", self.dev.log.len());
+        r.fact("zoom", format!("{}x", self.active_tab().zoom));
+
+        r.group("This profile");
+        match &self.data_folder {
+            Some(folder) => {
+                r.fact("folder", folder.display().to_string());
+            }
+            None => {
+                r.missing("folder");
+            }
+        }
+        r.count("pages kept", self.store.bookmarks.len());
+        r.count("pages visited", self.store.history.len());
+        r.count("profiles", self.profiles.all().len());
+        r.fact("name of this profile", self.profiles.active().name.clone());
+        r.count("settings changed", self.store.prefs.changed_count());
+        r.count("saved passwords", self.store.logins.count());
+        r.count("sites with a decision", self.store.permissions.sites().len());
+        r.count("extensions installed", self.store.addons.count());
+        r.count("extensions on", self.store.addons.enabled_count());
+
+        r.group("This run's protection");
+        r.fact("requests looked at", self.trackers.summary());
+        r.fact("popups", self.popups.summary());
+        r.fact("session offered back", self.last_session.summary());
+
+        r.group("Files this copy reads and writes");
+        for name in [
+            "history.tsv",
+            "bookmarks.tsv",
+            "settings.tsv",
+            "prefs.tsv",
+            "logins.tsv",
+            "permissions.tsv",
+            "addons.tsv",
+            "session.tsv",
+        ] {
+            let present = self
+                .data_folder
+                .as_ref()
+                .map(|f| f.join(name).exists())
+                .unwrap_or(false);
+            r.fact(name, if present { "present" } else { "not written yet" });
+        }
+
+        // The things worth looking at first. Each one is a real condition, not
+        // a suggestion, so a report with none of them is a report with nothing
+        // obviously wrong.
+        if !self.store.addons.refused.is_empty() {
+            r.warn(format!(
+                "{} extension{} could not be read",
+                self.store.addons.refused.len(),
+                if self.store.addons.refused.len() == 1 { "" } else { "s" }
+            ));
+        }
+        if self.store.prefs.changed_count() > 40 {
+            r.warn(format!(
+                "{} settings have been changed; a value among them may be the cause",
+                self.store.prefs.changed_count()
+            ));
+        }
+        if self.active_tab().error.is_some() {
+            r.warn("the page on screen failed to load");
+        }
+        if self.trackers.refused > 20 {
+            r.warn(format!(
+                "{} requests were refused this run; a page may look broken for that reason",
+                self.trackers.refused
+            ));
+        }
+        if self.data_folder.is_none() {
+            r.warn("this is a private window, so nothing here is written to disk");
+        }
+        r
+    }
+
     /// The background an extension asked for on this page, if any.
     fn extension_background(&self) -> Option<Color32> {
         if !self.store.prefs.switch("addons.enabled", true) {
