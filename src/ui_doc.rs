@@ -204,6 +204,28 @@ fn shape_block(
             let height = rows.iter().map(|r| r.height).sum::<f32>();
             BlockShape { rows, height, gap_after: 12.0, marker: None, rule: false, quote: false }
         }
+        Block::Form(form) => {
+            // The form's own shape is only the line of words that introduces
+            // it. The fields are drawn as real inputs by the page area, above
+            // this, because a text layout cannot hold a thing you type into.
+            let what = if form.is_post() {
+                "a form, sent as a POST"
+            } else {
+                "a form, sent in the address"
+            };
+            let count = form
+                .fields
+                .iter()
+                .filter(|f| !f.name.is_empty() && f.kind != "submit")
+                .count();
+            let spans = vec![Span::italic(format!(
+                "[{what}: {count} field{}]",
+                if count == 1 { "" } else { "s" }
+            ))];
+            let rows = layout_spans(ui, widths, &spans, base - 1.5, col_w, 0.0);
+            let height = rows.iter().map(|r| r.height).sum::<f32>();
+            BlockShape { rows, height, gap_after: 12.0, marker: None, rule: false, quote: false }
+        }
     }
 }
 

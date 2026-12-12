@@ -35,6 +35,9 @@ It is not Firefox underneath, and it does not claim to be: the Gecko fork in
 | `addons.rs` | Firefox and Chrome manifests, one reader |
 | `style.rs` | The part of CSS that acts on drawn text |
 | `diagnostics.rs` | A report on this copy, for when something is wrong |
+| `cookies.rs` | The notes sites leave, with the rules that keep them apart |
+| `cache.rs` | Kept answers, and the rules that make a cache forget |
+| `fetcher.rs` | Files brought in: written as they arrive, named safely |
 
 ## The menu, and what backs each item
 
@@ -151,16 +154,22 @@ can pack one into and carry. A real account that follows you between computers
 needs a server, a password form over HTTPS, and a record per person. That is a
 separate service, and saying so plainly is better than a form that pretends.
 
-**Downloads are listed, not yet fetched.** `downloads.rs` holds the progress
-model, the safe naming, and the panel. The fetch itself is not wired to the
-page layer yet, because nothing in the current reader follows a file link to
-its bytes.
+**An extension's script does not run**, and neither does a page's. There is no
+script engine here and there will not be one, so a form is a thing you fill in
+and the program sends, not a thing a script builds. Everything else a form
+needs is real: the fields are read from the markup, typed into real boxes,
+sent as a `GET` in the address or a `POST` in the body, and the cookie that
+comes back is kept and handed to the next request.
 
 ## Checks
 
 - `cargo build` — clean, no warnings
-- `--selftest` — 93 checks over the rules that matter, run without a window
-- 245 unit tests across twenty-one modules
+- `--selftest` — 110 checks over the rules that matter, run without a window
+- 319 unit tests across twenty-four modules
+- every one of the four new rules was also run against a live server: a cookie
+  set by a page came back on the next request, a form's fields arrived in the
+  body, a page was served from the cache after a restart, and a download that
+  the site cut short was reported rather than kept
 - `--screenshot <file.png>` — unchanged
 
 ## Bugs the checks caught
@@ -206,15 +215,57 @@ back:
     nothing. Rebuilt against the system zlib: both a Firefox `.xpi` and a
     Chrome `.crx` now open, unpack, and apply end to end.
 
-## Still open
+## The network, and what is now real
 
-- Wiring the download fetch to the page layer.
+The first version of this could only ask for a page and show it. Four things
+stood between that and using a site, and all four are now wired:
+
+**Cookies.** `cookies.rs` is the rule set, not an approximation: a site may
+only write a cookie for itself or a domain it owns, the dot is the boundary
+(`notexample.com` never matches `example.com`), a `Secure` cookie never travels
+plain, `Max-Age` beats `Expires`, and an expired cookie is deleted when the
+site says so rather than when it is read. The values are never shown in the
+panel - a session note is as good as a password, and the panel says that
+instead of printing it.
+
+**Forms.** `htmltext` now reads `<form>`, `<input>`, and `<textarea>` into a
+`Block::Form`, and the page area draws them as real boxes. A `GET` form becomes
+the address with the fields on the end; a `POST` form becomes a request with
+the fields in the body. `escape` writes a space as `+`, not `%20`, because a
+site checking its own signature over the body refuses `%20`.
+
+**A page cache.** `cache.rs` keeps an answer only when the answer said it could
+be kept: `no-store`, `no-cache`, `private`, and any answer to a request that
+carried a password are refused, an answer with no lifetime at all is not kept
+rather than kept forever, `Cache-Control` beats `Expires`, and `Age` is counted
+out of the lifetime. `Vary` means an answer belongs to the question it was
+asked, so one page is not handed out for a different one. A private window's
+cache is in memory only.
+
+**Downloads.** `fetcher.rs` is the part that was missing: it writes to
+`<name>.part` and renames only when the whole file has arrived, so a stopped
+download never leaves a half file that looks complete. It reads
+`Content-Disposition` so a file gets the name the site gave it, decodes a
+chunked body rather than writing frame headers into the file, and refuses
+anything past 2 GB before it starts. A site that promises 9 KB and sends 20
+bytes is reported as a short file, not finished.
+
+## Still open
 - The reading settings are stored and follow the profile, but the page drawer
   does not yet read all of them per block.
 - `side_panel_body` is long; it draws every panel in one function.
 - The tracking check judges the page's own address, not each subresource it
   asks for, because the reader does not fetch subresources yet. When it does,
-  the same `Roll` is the place to ask.
+  the same `Roll` is the place to ask. That is also why cookies are only sent
+  for the page itself: an image on another site cannot set one, because no
+  image is fetched.
+- **No script engine, no layout engine, no image decoding.** These three are
+  the whole distance between this and Firefox, and they are not features that
+  can be added; each is a separate body of work measured in years. Spelled out
+  so the gap is not mistaken for a to-do list: no JavaScript (so no
+  `uBlock Origin`, no web app, no button that does anything), no CSS layout
+  (only colour, size, width, and background from a stylesheet), and `<img>`
+  becomes its alternative text rather than a picture.
 - Permissions are recorded and shown, but no page can ask yet for the same
   reason: there is no script, so there is nothing to ask with.
 - A saved password is checked, not filled in; filling one in needs a form to

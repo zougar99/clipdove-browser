@@ -228,11 +228,45 @@ impl Loader {
         timeout_secs: u64,
         redirects_allowed: usize,
     ) {
+        self.request_asking(
+            tab_id,
+            request_id,
+            url,
+            reach,
+            timeout_secs,
+            redirects_allowed,
+            net::Method::Get,
+            None,
+        );
+    }
+
+    /// Ask for an address with a method and the person's cookie header.
+    ///
+    /// The header is built here, on the window's thread, and handed over as a
+    /// finished string: a worker that reached into the jar could read it while
+    /// the window was writing to it.
+    pub fn request_asking(
+        &self,
+        tab_id: u64,
+        request_id: u64,
+        url: String,
+        reach: Reach,
+        timeout_secs: u64,
+        redirects_allowed: usize,
+        method: net::Method,
+        cookie_header: Option<String>,
+    ) {
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let started = std::time::Instant::now();
-            let outcome =
-                net::fetch_limited(&url, timeout_secs, reach == Reach::Local, redirects_allowed);
+            let request = net::Ask {
+                method,
+                cookie_header,
+                timeout_secs,
+                allow_local: reach == Reach::Local,
+                redirects_allowed,
+            };
+            let outcome = net::ask(&url, &request);
             let took_ms = started.elapsed().as_millis();
             let _ = tx.send(Loaded { tab_id, request_id, url, outcome, took_ms });
         });

@@ -14,11 +14,14 @@ pub const VERSION: &str = "0.1.0";
 mod about_config;
 mod account;
 mod addons;
+mod cache;
+mod cookies;
 mod app;
 mod archive;
 mod devtools;
 mod diagnostics;
 mod downloads;
+mod fetcher;
 mod engines;
 mod htmltext;
 mod json;
@@ -823,6 +826,164 @@ fn main() -> eframe::Result<()> {
             "something worth looking at is marked as such",
             report.has_warnings() && text.contains("worth looking at first"),
             "the warning was not marked".to_string(),
+        );
+
+        // 28. Cookies: the note one site leaves is not read by another.
+        let now = 1_700_000_000u64;
+        let mut jar = cookies::Jar::new();
+        let took = jar.store("https://a.example.com/", "sid=1; Path=/; HttpOnly", now);
+        check(
+            "a site's note is kept",
+            took == cookies::Took::Added && jar.len() == 1,
+            format!("{took:?}"),
+        );
+        check(
+            "the note comes back on the next request",
+            jar.header_for("https://a.example.com/x", now).as_deref() == Some("sid=1"),
+            format!("{:?}", jar.header_for("https://a.example.com/x", now)),
+        );
+        check(
+            "a note left by one machine is not handed to its neighbour",
+            jar.header_for("https://b.example.com/", now).is_none(),
+            "it leaked to a sibling".to_string(),
+        );
+        let stolen = jar.store("https://evil.com/", "sid=2; Domain=example.com", now);
+        check(
+            "a site cannot write a note another site will read",
+            matches!(stolen, cookies::Took::Refused(_)) && jar.len() == 1,
+            format!("{stolen:?}"),
+        );
+        let text = jar.to_text();
+        check(
+            "the notes survive being written and read again",
+            cookies::Jar::from_text(&text, now).len() == 1,
+            "the file did not read back".to_string(),
+        );
+
+        // 29. A form is real: its fields become a request.
+        let page_html = "<html><body><form method='post' action='/login'>\
+             <input name='user' value=''>\
+             <input type='password' name='pass'>\
+             <input type='hidden' name='token' value='abc'>\
+             <input type='submit' value='Go'></form></body></html>";
+        let form_doc = htmltext::parse(page_html, "https://example.com/signin", "?").doc;
+        let form = form_doc
+            .blocks
+            .iter()
+            .find_map(|b| match b {
+                model::Block::Form(f) => Some(f.clone()),
+                _ => None,
+            })
+            .expect("the form was not read at all");
+        check(
+            "a form on a page is read with its fields",
+            form.fields.len() == 4 && form.is_post(),
+            format!("{} fields, method {:?}", form.fields.len(), form.method),
+        );
+        check(
+            "a form's action is made whole against the page",
+            form.action == "https://example.com/login",
+            form.action.clone(),
+        );
+        let mut filled = form.clone();
+        filled.fields[0].value = "sam".to_string();
+        filled.fields[1].value = "hunter 2".to_string();
+        let body = filled.body();
+        check(
+            "a filled form becomes the fields a site reads",
+            body == "user=sam&pass=hunter+2&token=abc",
+            body.clone(),
+        );
+        check(
+            "the submit button is not sent as a field",
+            !body.contains("submit") && !body.contains("Go"),
+            body.clone(),
+        );
+
+        // A GET form puts its fields in the address instead.
+        let get_html = "<form action='/find'><input name='q' value='cats'></form>";
+        let get_doc = htmltext::parse(get_html, "https://example.com/", "?").doc;
+        let get_form = get_doc
+            .blocks
+            .iter()
+            .find_map(|b| match b {
+                model::Block::Form(f) => Some(f.clone()),
+                _ => None,
+            })
+            .expect("the GET form was not read");
+        check(
+            "a GET form puts its fields in the address",
+            get_form.get_address() == "https://example.com/find?q=cats",
+            get_form.get_address(),
+        );
+
+        // 30. A file that arrives is a file, not a half file.
+        let dl_dir = std::env::temp_dir().join("clipdove-selftest-dl");
+        let _ = std::fs::remove_dir_all(&dl_dir);
+        std::fs::create_dir_all(&dl_dir).unwrap();
+        let first = fetcher::free_name(&dl_dir, "report.pdf");
+        std::fs::write(dl_dir.join(&first), b"x").unwrap();
+        let second = fetcher::free_name(&dl_dir, "report.pdf");
+        check(
+            "a second file with the same name does not replace the first",
+            first == "report.pdf" && second == "report (2).pdf",
+            format!("{first} then {second}"),
+        );
+        let cleaned = fetcher::free_name(&dl_dir, "../../etc/passwd");
+        check(
+            "a file name can never leave the folder it was given",
+            !cleaned.contains('/') && !cleaned.contains(".."),
+            cleaned.clone(),
+        );
+        let mut list = downloads::Downloads::new();
+        let mut fetcher = fetcher::Fetcher::new(10);
+        let refused = fetcher.start(&mut list, "ftp://example.com/a.zip", &dl_dir);
+        check(
+            "a download that is not http is refused before anything is asked for",
+            refused.is_err() && list.rows().is_empty(),
+            format!("{refused:?}"),
+        );
+        let _ = std::fs::remove_dir_all(&dl_dir);
+
+        // 31. A page cache keeps what it may and forgets on time.
+        let mut cache = cache::Cache::in_memory();
+        let now = 1_700_000_000u64;
+        let kept = cache.put(
+            "https://example.com/a",
+            "https://example.com/a",
+            200,
+            "text/html",
+            None,
+            vec![("cache-control".to_string(), "max-age=60".to_string())],
+            b"<p>kept</p>",
+            now,
+        );
+        check("an answer with a lifetime is kept", kept && cache.len() == 1, format!("kept {kept}"));
+        check(
+            "a kept page is shown again without asking",
+            cache.get("https://example.com/a", &[], now + 30).is_some(),
+            "it was not served".to_string(),
+        );
+        check(
+            "a kept page stops being used when its lifetime runs out",
+            cache.get("https://example.com/a", &[], now + 61).is_none(),
+            "it outlived its lifetime".to_string(),
+        );
+        let mut private_cache = cache::Cache::in_memory();
+        let kept_private = private_cache.put(
+            "https://example.com/b",
+            "https://example.com/b",
+            200,
+            "text/html",
+            None,
+            vec![("cache-control".to_string(), "max-age=60, private".to_string())],
+            b"mine",
+            now,
+        );
+        check(
+            "an answer marked private is never kept",
+            !kept_private && private_cache.is_empty(),
+            "a private answer was kept".to_string(),
         );
 
         println!();

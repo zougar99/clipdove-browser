@@ -116,6 +116,15 @@ impl Downloads {
         self.rows.len() - 1
     }
 
+    /// The size the site announced, learned once the answer is in. Kept
+    /// apart from `start` because the request has to be made before the site
+    /// can say how big the file is.
+    pub fn expect(&mut self, i: usize, expected: Option<u64>) {
+        if let Some(d) = self.rows.get_mut(i) {
+            d.expected = expected;
+        }
+    }
+
     /// Report progress on a row.
     pub fn advance(&mut self, i: usize, received: u64) {
         if let Some(d) = self.rows.get_mut(i) {
@@ -307,6 +316,56 @@ pub fn name_from_url(url: &str) -> String {
 }
 
 #[cfg(test)]
+mod chunk_tests {
+    use super::Chunked;
+
+    #[test]
+    fn a_chunked_body_comes_out_as_the_file_it_wraps() {
+        let mut d = Chunked::new();
+        let raw = b"7\r\nhello, \r\n6\r\nworld!\r\n0\r\n\r\n";
+        assert_eq!(d.push(raw), b"hello, world!");
+    }
+
+    #[test]
+    fn a_frame_split_across_two_reads_is_still_one_frame() {
+        let mut d = Chunked::new();
+        let mut out = Vec::new();
+        // The length line arrives, then the bytes, then the terminator.
+        out.extend_from_slice(&d.push(b"7\r\nhel"));
+        out.extend_from_slice(&d.push(b"lo, "));
+        out.extend_from_slice(&d.push(b"\r\n6\r\nworld!\r\n0\r\n\r\n"));
+        assert_eq!(out, b"hello, world!");
+    }
+
+    #[test]
+    fn a_chunk_extension_is_not_part_of_the_length() {
+        let mut d = Chunked::new();
+        // `5;name=value` means "five bytes", the rest is a note to a proxy.
+        assert_eq!(d.push(b"5;name=value\r\nhello\r\n0\r\n\r\n"), b"hello");
+    }
+
+    #[test]
+    fn an_uppercase_length_is_read() {
+        let mut d = Chunked::new();
+        assert_eq!(d.push(b"A\r\nabcdefghij\r\n0\r\n\r\n"), b"abcdefghij");
+    }
+
+    #[test]
+    fn half_a_frame_at_the_end_is_not_handed_back() {
+        let mut d = Chunked::new();
+        assert_eq!(d.push(b"9\r\nshort"), b"".to_vec());
+        // What is left is dropped: half a frame is not data.
+        assert_eq!(d.finish(), b"".to_vec());
+    }
+
+    #[test]
+    fn a_body_that_is_not_chunked_at_all_gives_nothing() {
+        let mut d = Chunked::new();
+        assert_eq!(d.push(b"just some bytes, no length line"), b"".to_vec());
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -461,4 +520,82 @@ mod tests {
         assert_eq!(name_from_url("https://example.com"), "download");
         assert_eq!(name_from_url("https://example.com/a.png?x=1"), "a.png");
     }
+}
+
+/// Reading a body the site sent in chunks.
+///
+/// `Transfer-Encoding: chunked` means the body arrives as a series of
+/// `<hex length>\r\n<bytes>\r\n` frames, with a zero-length frame at the end.
+/// A downloader that ignores this writes the frame headers into the file -
+/// which is how a `.zip` arrives as a corrupt file that still looks the right
+/// size.
+///
+/// This keeps what it has not yet been able to make sense of, so a frame
+/// split across two socket reads is still read correctly.
+#[derive(Clone, Debug, Default)]
+pub struct Chunked {
+    /// The bytes still waiting to be understood, from the last push.
+    pending: Vec<u8>,
+    done: bool,
+}
+
+impl Chunked {
+    pub fn new() -> Chunked {
+        Chunked::default()
+    }
+
+    /// Add what arrived, and return the bytes that are now whole.
+    pub fn push(&mut self, fresh: &[u8]) -> Vec<u8> {
+        if self.done {
+            return Vec::new();
+        }
+        self.pending.extend_from_slice(fresh);
+        let mut out = Vec::new();
+        loop {
+            // A frame starts with its length in hex, then CRLF.
+            let Some(line_end) = find(&self.pending, b"\r\n") else { break };
+            let line = String::from_utf8_lossy(&self.pending[..line_end]).to_string();
+            let size_text = line.split(';').next().unwrap_or("").trim().to_string();
+            let Ok(size) = usize::from_str_radix(&size_text, 16) else {
+                // Not a length: the body is not what it claimed to be. Keep
+                // nothing rather than write nonsense into the file.
+                self.pending.clear();
+                self.done = true;
+                break;
+            };
+            if size == 0 {
+                self.pending.clear();
+                self.done = true;
+                break;
+            }
+            let start = line_end + 2;
+            if self.pending.len() < start + size + 2 {
+                // The frame has not finished arriving.
+                break;
+            }
+            out.extend_from_slice(&self.pending[start..start + size]);
+            // Drop the frame and its trailing CRLF.
+            self.pending.drain(..start + size + 2);
+        }
+        out
+    }
+
+    /// Anything left when the connection closed.
+    ///
+    /// A body that stopped mid-frame is *not* handed back as if it were whole:
+    /// half a frame is not data, and writing it would put a fragment of the
+    /// file's own framing into the file. The bytes are dropped and the caller
+    /// sees a file shorter than it promised.
+    pub fn finish(&mut self) -> Vec<u8> {
+        self.pending.clear();
+        self.done = true;
+        Vec::new()
+    }
+}
+
+fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || hay.len() < needle.len() {
+        return None;
+    }
+    hay.windows(needle.len()).position(|w| w == needle)
 }

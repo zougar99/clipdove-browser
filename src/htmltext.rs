@@ -48,6 +48,12 @@ pub fn parse(html: &str, url: &str, fallback_title: &str) -> ParseResult {
     let mut list_stack: Vec<ListKind> = Vec::new();
     let mut pending_item: Option<String> = None;
     let mut pre_text: Option<String> = None;
+    // The form being filled, if the walker is inside one.
+    let mut open_form: Option<(String, String, Vec<crate::model::Field>)> = None;
+    // The last thing that read like a label, so a field with no `value` has
+    // something to be called by. A page label is usually the text just
+    // before its input.
+    let mut last_text: String = String::new();
 
     let bytes = cleaned.as_bytes();
     let mut i = 0usize;
@@ -175,6 +181,66 @@ pub fn parse(html: &str, url: &str, fallback_title: &str) -> ParseResult {
                     flush(&mut inline, &mut current, &mut blocks, &mut pending_heading, &mut pending_quote, &mut pending_item);
                     blocks.push(Block::Rule);
                 }
+                "form" => {
+                    flush(&mut inline, &mut current, &mut blocks, &mut pending_heading, &mut pending_quote, &mut pending_item);
+                    if closing {
+                        if let Some((action, method, fields)) = open_form.take() {
+                            if !fields.is_empty() {
+                                blocks.push(Block::Form(crate::model::Form {
+                                    action,
+                                    method,
+                                    fields,
+                                }));
+                            }
+                        }
+                    } else {
+                        // No `action` means "send it back to this page", which
+                        // is how a site that posts to itself is written.
+                        let raw = attr(attrs, "action").map(|a| decode_entities(&a)).unwrap_or_default();
+                        let raw = if raw.trim().is_empty() { url.to_string() } else { raw };
+                        let action = resolve_url(url, &raw);
+                        let method = attr(attrs, "method")
+                            .map(|m| m.trim().to_ascii_lowercase())
+                            .unwrap_or_else(|| "get".to_string());
+                        open_form = Some((action, method, Vec::new()));
+                    }
+                }
+                "input" => {
+                    if let Some((_, _, fields)) = open_form.as_mut() {
+                        let kind = attr(attrs, "type")
+                            .map(|t| t.trim().to_ascii_lowercase())
+                            .unwrap_or_else(|| "text".to_string());
+                        // These never carry a value a person can see or edit.
+                        if matches!(
+                            kind.as_str(),
+                            "hidden" | "text" | "password" | "email" | "search" | "tel" | "url"
+                                | "number" | "submit"
+                        ) {
+                            let name = attr(attrs, "name").unwrap_or_default();
+                            let value = attr(attrs, "value").map(|v| decode_entities(&v)).unwrap_or_default();
+                            let label = match attr(attrs, "aria-label").or_else(|| attr(attrs, "placeholder")) {
+                                Some(l) => decode_entities(&l),
+                                None => last_text.clone(),
+                            };
+                            fields.push(crate::model::Field { name, label, kind, value });
+                        }
+                    }
+                }
+                "textarea" => {
+                    if let Some((_, _, fields)) = open_form.as_mut() {
+                        let name = attr(attrs, "name").unwrap_or_default();
+                        let label = match attr(attrs, "aria-label").or_else(|| attr(attrs, "placeholder")) {
+                            Some(l) => decode_entities(&l),
+                            None => last_text.clone(),
+                        };
+                        fields.push(crate::model::Field {
+                            name,
+                            label,
+                            kind: "text".to_string(),
+                            value: String::new(),
+                        });
+                    }
+                }
                 "img" => {
                     let alt = attr(attrs, "alt").map(|a| decode_entities(&a)).unwrap_or_default();
                     let alt = alt.trim();
@@ -205,6 +271,12 @@ pub fn parse(html: &str, url: &str, fallback_title: &str) -> ParseResult {
             continue;
         }
         push_text(&mut current, &mut pending_space, &next.to_string());
+        if next == ' ' || next == '\n' {
+            // A word boundary: what came before it can be a field's label.
+            if !current.trim().is_empty() {
+                last_text = current.trim().to_string();
+            }
+        }
         i += next.len_utf8();
     }
     flush(&mut inline, &mut current, &mut blocks, &mut pending_heading, &mut pending_quote, &mut pending_item);

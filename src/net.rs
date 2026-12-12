@@ -17,6 +17,14 @@ pub enum FetchOutcome {
         body: Vec<u8>,
         /// The `Location:` header, when the site asked us to go elsewhere.
         redirect: Option<String>,
+        /// Every header the site sent, name and value as written, so the
+        /// cache can decide for itself whether the answer may be kept.
+        headers: Vec<(String, String)>,
+        /// Every `Set-Cookie` line the site sent, in the order it sent them.
+        /// Kept here rather than stored on the spot so the caller can decide
+        /// whether this run is allowed to keep anything at all - a private
+        /// window takes the answer and throws the notes away.
+        cookies: Vec<String>,
     },
     Failed {
         url: String,
@@ -33,6 +41,43 @@ pub const DEFAULT_REDIRECTS: usize = 6;
 
 pub fn fetch(url: &str, timeout_secs: u64) -> FetchOutcome {
     fetch_with(url, timeout_secs, false)
+}
+
+/// A request as the person's profile describes it: what to ask for, the notes
+/// the site left last time, and how patient to be.
+#[derive(Clone, Debug, Default)]
+pub struct Ask {
+    pub method: Method,
+    /// The `Cookie:` header, already built from the jar.
+    pub cookie_header: Option<String>,
+    pub timeout_secs: u64,
+    pub allow_local: bool,
+    pub redirects_allowed: usize,
+}
+
+impl Ask {
+    /// A plain page fetch with the shipped limits.
+    pub fn page() -> Ask {
+        Ask {
+            method: Method::Get,
+            cookie_header: None,
+            // Zero is not a timeout, so the caller's `Ask::default()` and a
+            // caller that never set the field both fall back to the shipped
+            // value rather than hanging on a socket forever.
+            timeout_secs: 20,
+            allow_local: false,
+            redirects_allowed: DEFAULT_REDIRECTS,
+        }
+    }
+}
+
+/// Fetch according to an `Ask`.
+pub fn ask(url: &str, request: &Ask) -> FetchOutcome {
+    let timeout = if request.timeout_secs == 0 { 20 } else { request.timeout_secs };
+    match fetch_all(url, request, request.allow_local, request.redirects_allowed, timeout) {
+        Ok(o) => o,
+        Err(message) => FetchOutcome::Failed { url: url.to_string(), message },
+    }
 }
 
 /// Fetch, saying whether a page may reach this machine and this network.
@@ -53,17 +98,25 @@ pub fn fetch_limited(
     allow_local: bool,
     redirects_allowed: usize,
 ) -> FetchOutcome {
-    match fetch_inner(url, timeout_secs, allow_local, redirects_allowed) {
+    let request = Ask {
+        method: Method::Get,
+        cookie_header: None,
+        timeout_secs,
+        allow_local,
+        redirects_allowed,
+    };
+    match fetch_all(url, &request, allow_local, redirects_allowed, timeout_secs) {
         Ok(o) => o,
         Err(message) => FetchOutcome::Failed { url: url.to_string(), message },
     }
 }
 
-fn fetch_inner(
+fn fetch_all(
     url: &str,
-    timeout_secs: u64,
+    request: &Ask,
     allow_local: bool,
     redirects_allowed: usize,
+    timeout_secs: u64,
 ) -> Result<FetchOutcome, String> {
     // Sites often answer with "it's over there" (301, 302, 307, 308). A browser
     // follows that, so we do too, up to the number the person set, and never in
@@ -71,7 +124,7 @@ fn fetch_inner(
     let mut current = url.trim().to_string();
     let mut seen: Vec<String> = Vec::new();
     for _ in 0..=redirects_allowed {
-        let outcome = fetch_once(&current, timeout_secs, allow_local)?;
+        let outcome = fetch_once(&current, timeout_secs, allow_local, request)?;
         let FetchOutcome::Ok { status, redirect, .. } = &outcome else {
             return Ok(outcome);
         };
@@ -90,7 +143,7 @@ fn fetch_inner(
         // A site that keeps sending us on gets cut off here, and the last
         // answer it gave is what the person sees.
     }
-    fetch_once(&current, timeout_secs, allow_local)
+    fetch_once(&current, timeout_secs, allow_local, request)
 }
 
 /// A redirect's `Location:` header, made absolute against the address we asked
@@ -143,7 +196,12 @@ fn blocked_number(dotted: &str) -> bool {
     }
 }
 
-fn fetch_once(url: &str, timeout_secs: u64, allow_local: bool) -> Result<FetchOutcome, String> {
+fn fetch_once(
+    url: &str,
+    timeout_secs: u64,
+    allow_local: bool,
+    request: &Ask,
+) -> Result<FetchOutcome, String> {
     let target = Target::parse(url)?;
     let timeout = Duration::from_secs(timeout_secs.clamp(3, 60));
     let addr = format!("{}:{}", target.host, target.port);
@@ -192,7 +250,12 @@ fn fetch_once(url: &str, timeout_secs: u64, allow_local: bool) -> Result<FetchOu
     tcp.set_read_timeout(Some(timeout)).ok();
     tcp.set_write_timeout(Some(timeout)).ok();
 
-    let request = build_request(&target);
+    // A `POST` goes to the address as written; the redirect loop above has
+    // already decided where that is. Only the first hop of a `POST` carries
+    // the fields, which is what a browser does too: a 302 after a form
+    // submission means "look here for the result", and resending the form to
+    // the new place would submit it twice.
+    let outgoing = build_request(&target, &request.method, request.cookie_header.as_deref());
     let mut raw: Vec<u8> = Vec::new();
 
     if target.tls {
@@ -210,12 +273,12 @@ fn fetch_once(url: &str, timeout_secs: u64, allow_local: bool) -> Result<FetchOu
         let conn = rustls::ClientConnection::new(Arc::new(config), server_name)
             .map_err(|e| format!("secure connection failed ({e})"))?;
         let mut tls = rustls::StreamOwned::new(conn, tcp);
-        tls.write_all(request.as_bytes()).map_err(|e| format!("couldn't send the request ({e})"))?;
+        tls.write_all(outgoing.as_bytes()).map_err(|e| format!("couldn't send the request ({e})"))?;
         tls.flush().ok();
         read_response(&mut tls, &mut raw)?;
     } else {
         let mut plain = tcp;
-        plain.write_all(request.as_bytes()).map_err(|e| format!("couldn't send the request ({e})"))?;
+        plain.write_all(outgoing.as_bytes()).map_err(|e| format!("couldn't send the request ({e})"))?;
         plain.flush().ok();
         read_response(&mut plain, &mut raw)?;
     }
@@ -269,10 +332,51 @@ impl Target {
     }
 }
 
-fn build_request(t: &Target) -> String {
+/// What a request is for. A page is a `GET`; a form the person filled in is a
+/// `POST` with the fields in the body.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Method {
+    #[default]
+    Get,
+    Post {
+        /// Already joined as `a=1&b=2` and escaped by the caller.
+        body: String,
+    },
+}
+
+impl Method {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Method::Get => "GET",
+            Method::Post { .. } => "POST",
+        }
+    }
+}
+
+fn build_request(t: &Target, method: &Method, cookies: Option<&str>) -> String {
+    // The cookie line, when there is one. It goes in next to the rest of the
+    // headers rather than appended at the end, because a request with a body
+    // has the headers and the body separated by one blank line and anything
+    // written after it becomes part of the body.
+    let cookie_line = match cookies {
+        Some(c) if !c.is_empty() => format!("Cookie: {c}\r\n"),
+        _ => String::new(),
+    };
+    let (extra, body) = match method {
+        Method::Get => (String::new(), ""),
+        Method::Post { body } => (
+            format!(
+                "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n",
+                body.len()
+            ),
+            body.as_str(),
+        ),
+    };
     format!(
-        "GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: ClipDove/0.1 (our own reader)\r\nAccept: text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5\r\nAccept-Encoding: gzip, deflate\r\nAccept-Language: en\r\nConnection: close\r\n\r\n",
-        t.path, t.host
+        "{method} {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: ClipDove/0.1 (our own reader)\r\nAccept: text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5\r\nAccept-Encoding: gzip, deflate\r\nAccept-Language: en\r\n{cookie_line}{extra}Connection: close\r\n\r\n{body}",
+        method = method.name(),
+        path = t.path,
+        host = t.host,
     )
 }
 
@@ -315,12 +419,19 @@ fn read_http(raw: &[u8], target: &Target) -> Result<FetchOutcome, String> {
     let mut encoding = String::new();
     let mut chunked = false;
     let mut location: Option<String> = None;
+    let mut cookies: Vec<String> = Vec::new();
+    let mut all_headers: Vec<(String, String)> = Vec::new();
     for line in lines {
         let Some((name, value)) = line.split_once(':') else { continue };
         let name = name.trim().to_ascii_lowercase();
         let value = value.trim();
+        all_headers.push((name.clone(), value.to_string()));
         match name.as_str() {
             "location" => location = Some(value.to_string()),
+            // A site may send several, one per note. Collecting them all is
+            // the whole point: a login usually sets a session and a
+            // preference in the same answer.
+            "set-cookie" => cookies.push(value.to_string()),
             "content-type" => {
                 let mut parts = value.split(';');
                 content_type = parts.next().unwrap_or("").trim().to_ascii_lowercase();
@@ -366,6 +477,8 @@ fn read_http(raw: &[u8], target: &Target) -> Result<FetchOutcome, String> {
         charset,
         body,
         redirect: location,
+        cookies,
+        headers: all_headers,
     })
 }
 
@@ -477,12 +590,69 @@ mod tests {
     }
 
     #[test]
+    fn a_post_carries_its_fields_in_the_body() {
+        let t = Target::parse("https://example.com/login").unwrap();
+        let request = build_request(
+            &t,
+            &Method::Post { body: "user=sam&pass=secret".to_string() },
+            None,
+        );
+        assert!(request.starts_with("POST /login HTTP/1.1\r\n"), "{request}");
+        assert!(request.contains("Content-Type: application/x-www-form-urlencoded\r\n"));
+        // The length is counted in bytes, not characters: a name with an
+        // accent in it is worth two, and a wrong length truncates the form.
+        assert_eq!("user=sam&pass=secret".len(), 20);
+        assert!(request.contains("Content-Length: 20\r\n"), "{request}");
+        // The body comes after the blank line, and the blank line is the one
+        // that ends the headers, not one of the two CRLFs inside the body.
+        let (head, body) = request.split_once("\r\n\r\n").unwrap();
+        assert_eq!(body, "user=sam&pass=secret");
+        assert!(!head.contains("secret"), "a field leaked into the headers");
+    }
+
+    #[test]
+    fn the_cookie_header_is_one_line_and_only_when_there_are_cookies() {
+        let t = Target::parse("https://example.com/").unwrap();
+        let with = build_request(&t, &Method::Get, Some("sid=1; pref=dark"));
+        assert!(with.contains("Cookie: sid=1; pref=dark\r\n"), "{with}");
+        let without = build_request(&t, &Method::Get, None);
+        assert!(!without.contains("Cookie:"), "{without}");
+        // An empty header is not sent: a bare `Cookie: ` line is noise the
+        // site has to parse for nothing.
+        let empty = build_request(&t, &Method::Get, Some(""));
+        assert!(!empty.contains("Cookie:"), "{empty}");
+    }
+
+    #[test]
+    fn a_get_has_no_body_and_says_so_by_ending_at_the_blank_line() {
+        let t = Target::parse("https://example.com/a?b=1").unwrap();
+        let request = build_request(&t, &Method::Get, None);
+        assert!(request.starts_with("GET /a?b=1 HTTP/1.1\r\n"));
+        assert!(request.ends_with("\r\n\r\n"), "a GET grew a body: {request}");
+    }
+
+    #[test]
+    fn set_cookie_lines_are_all_kept() {
+        let raw = b"HTTP/1.1 200 OK\r\nSet-Cookie: a=1; Path=/\r\nSet-Cookie: b=2; Secure\r\nContent-Type: text/html\r\n\r\nhello";
+        let t = Target::parse("https://example.com/").unwrap();
+        let out = read_http(raw, &t).unwrap();
+        let FetchOutcome::Ok { cookies, body, content_type, .. } = out else {
+            panic!("expected a page");
+        };
+        assert_eq!(cookies.len(), 2, "got {cookies:?}");
+        assert!(cookies[0].starts_with("a=1"));
+        assert!(cookies[1].starts_with("b=2"));
+        assert_eq!(content_type, "text/html");
+        assert_eq!(body, b"hello");
+    }
+
+    #[test]
     fn a_name_and_password_in_an_address_never_reach_the_request() {
         let t = Target::parse("https://user:hunter2@example.com/private").unwrap();
         assert_eq!(t.host, "example.com");
         assert!(!t.host.contains('@'));
         assert!(t.had_userinfo, "the drop should be noted, not silent");
-        let request = build_request(&t);
+        let request = build_request(&t, &Method::Get, None);
         assert!(
             !request.contains("hunter2") && !request.contains("user:"),
             "a password went out in the request: {request}"

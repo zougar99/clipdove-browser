@@ -63,6 +63,9 @@ pub struct Store {
     /// Installed extensions, read again from their folders on every start so
     /// an edited extension is the one that runs.
     pub addons: crate::addons::Addons,
+    /// The notes sites have left, handed back on the next request so a site
+    /// can remember a person between two pages.
+    pub cookies: crate::cookies::Jar,
     dir: Option<PathBuf>,
 }
 
@@ -74,7 +77,7 @@ impl Store {
     }
 }
 
-fn now_secs() -> u64 {
+pub fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -101,6 +104,9 @@ impl Store {
             }
             if let Ok(text) = std::fs::read_to_string(dir.join("addons.tsv")) {
                 store.addons.load_text(&text);
+            }
+            if let Ok(text) = std::fs::read_to_string(dir.join("cookies.tsv")) {
+                store.cookies = crate::cookies::Jar::from_text(&text, now_secs());
             }
         }
         if store.bookmarks.is_empty() {
@@ -180,6 +186,15 @@ impl Store {
 
     /// Write the extension list. The manifests themselves are read from the
     /// folders, so an extension that was edited is picked up next start.
+    /// Write the cookie jar, dropping what has already expired so the file
+    /// does not grow with notes nobody will read again.
+    pub fn save_cookies(&self) {
+        let Some(dir) = &self.dir else { return };
+        let mut jar = self.cookies.clone();
+        jar.sweep(now_secs());
+        let _ = std::fs::write(dir.join("cookies.tsv"), jar.to_text());
+    }
+
     pub fn save_addons(&self) {
         let Some(dir) = &self.dir else { return };
         let _ = std::fs::write(dir.join("addons.tsv"), self.addons.to_text());

@@ -49,6 +49,86 @@ pub enum Block {
     Rule,
     /// A picture we can't draw, described by its alternative text.
     Picture(String),
+    /// A form, drawn as fields that can be typed into. There is no script to
+    /// act on what is typed, so the browser itself sends it: a `GET` form
+    /// becomes the address bar with the fields on the end, and a `POST` form
+    /// becomes a request with the fields in the body.
+    Form(Form),
+}
+
+/// One form on a page, and the fields inside it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Form {
+    /// Where it sends, already made absolute against the page's address.
+    pub action: String,
+    /// `get` or `post`, lower-cased. A form with no `method` sends `get`.
+    pub method: String,
+    pub fields: Vec<Field>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Field {
+    pub name: String,
+    /// The words beside the field, for a person to know what it wants.
+    pub label: String,
+    /// `text`, `password`, `hidden`, `submit`.
+    pub kind: String,
+    pub value: String,
+}
+
+impl Form {
+    pub fn is_post(&self) -> bool {
+        self.method.eq_ignore_ascii_case("post")
+    }
+
+    /// The address a `GET` form turns into: the action, with each field on the
+    /// end. A field with no name is dropped, because the site cannot read it.
+    pub fn get_address(&self) -> String {
+        let body = self.body();
+        if body.is_empty() {
+            return self.action.clone();
+        }
+        let sep = if self.action.contains('?') { '&' } else { '?' };
+        format!("{}{}{}", self.action, sep, body)
+    }
+
+    /// The fields, joined the way a form sends them.
+    pub fn body(&self) -> String {
+        self.fields
+            .iter()
+            .filter(|f| !f.name.is_empty() && f.kind != "submit")
+            .map(|f| format!("{}={}", escape(&f.name), escape(&f.value)))
+            .collect::<Vec<_>>()
+            .join("&")
+    }
+
+    /// Whether this form can be sent at all: it needs somewhere to go and
+    /// something to send.
+    pub fn is_sendable(&self) -> bool {
+        !self.action.is_empty()
+            && self
+                .fields
+                .iter()
+                .any(|f| !f.name.is_empty() && f.kind != "submit")
+    }
+}
+
+/// Percent-escape one field, the way a form does.
+///
+/// A space becomes `+`, not `%20`: that is what a form sends, and a site that
+/// is checking its own signature over the body will refuse `%20`.
+pub fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for b in text.bytes() {
+        match b {
+            b' ' => out.push('+'),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'*' => {
+                out.push(b as char)
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
 }
 
 impl Block {
@@ -65,6 +145,18 @@ impl Block {
             Block::Pre(t) => t.clone(),
             Block::Picture(t) => t.clone(),
             Block::Rule => String::new(),
+            Block::Form(f) => format!(
+                "{} {}",
+                f.fields
+                    .iter()
+                    .map(|x| x.label.clone())
+                    .filter(|l| !l.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                if f.is_post() { "(sent by post)" } else { "" }
+            )
+            .trim()
+            .to_string(),
             other => other
                 .spans()
                 .map(|s| s.iter().map(|x| x.text.as_str()).collect::<Vec<_>>().join(""))

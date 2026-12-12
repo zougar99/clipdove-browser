@@ -29,6 +29,8 @@ pub enum Panel {
     Logins,
     /// Extensions, both families, with what each one asks for.
     Addons,
+    /// The notes sites have left, by site, and the way to throw them away.
+    Cookies,
 }
 
 /// What one row of the menu does. Keeping it as a value, rather than matching
@@ -63,6 +65,8 @@ pub enum MenuItem {
     Logins,
     /// Extensions.
     Addons,
+    /// The notes sites have left.
+    Cookies,
 }
 
 pub struct App {
@@ -118,6 +122,22 @@ pub struct App {
     pub dev_report: Option<crate::diagnostics::Report>,
     /// Which destructive button is waiting for a second click.
     pub clear_arming: Option<&'static str>,
+    /// What has been typed into the forms on each page, keyed by the tab and
+    /// the block the form sits in. Kept apart from the page itself so a
+    /// reload does not need to carry it, and so a private window's typing
+    /// leaves with the window.
+    pub typed: std::collections::HashMap<(u64, usize), Vec<String>>,
+    /// Answers this profile has seen and may show again without asking. A
+    /// private window's cache is in memory only.
+    pub cache: crate::cache::Cache,
+    /// Whether going Back should try the cache before the network.
+    pub back_from_cache: bool,
+    /// Files being brought in from the network, and where they go.
+    pub fetcher: crate::fetcher::Fetcher,
+    /// The folder downloads are written to.
+    pub download_folder: std::path::PathBuf,
+    /// The address last offered for download, so the panel can start it.
+    pub download_offer: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -353,6 +373,23 @@ impl App {
             }
         }
 
+        // Where a file goes. The person's own Downloads folder when the system
+        // names one, and a folder of this program's own when it does not -
+        // never the profile folder, so clearing a profile cannot take the
+        // person's files with it.
+        let download_folder = std::env::var_os("HOME")
+            .map(std::path::PathBuf::from)
+            .map(|h| h.join("Downloads"))
+            .filter(|p| p.is_dir())
+            .or_else(|| data_folder.as_ref().map(|f| f.join("Downloads")))
+            .unwrap_or_else(|| std::env::temp_dir().join("ClipDove-downloads"));
+
+        // The cache that belongs to this window: a profile's own folder for a
+        // normal window, nothing on disk for a private one.
+        let cache = match &data_folder {
+            Some(folder) => crate::cache::Cache::on_disk(folder.join("cache")),
+            None => crate::cache::Cache::in_memory(),
+        };
         let mut app = App {
             tabs: vec![Tab::blank(1, &first_url, doc)],
             active: 0,
@@ -382,6 +419,12 @@ impl App {
             addon_path: String::new(),
             addon_inspect: None,
             dev_report: None,
+            typed: std::collections::HashMap::new(),
+            cache,
+            back_from_cache: false,
+            fetcher: crate::fetcher::Fetcher::new(20),
+            download_folder,
+            download_offer: None,
             clear_arming: None,
             last_session,
             data_folder,
@@ -453,6 +496,7 @@ impl App {
             "permissions" | "site" => self.panel = Panel::Permissions,
             "logins" | "passwords" => self.panel = Panel::Logins,
             "addons" | "extensions" => self.panel = Panel::Addons,
+            "cookies" => self.panel = Panel::Cookies,
             "links" => self.panel = Panel::Links,
             "tools" => {
                 self.dev.open = true;
@@ -619,7 +663,173 @@ impl App {
             .clamp(3, 60) as u64;
         let redirects = crate::prefs::number_bounded(&self.store.prefs, "network.redirects_allowed", 6)
             .clamp(0, 20) as usize;
-        self.loader.request(self.tabs[index].id, request_id, url, reach, timeout, redirects);
+        // Has this page been seen recently enough to show again? A cached
+        // answer costs nothing on the network and arrives instantly, which is
+        // what makes Back and a re-opened tab feel immediate.
+        let now = crate::storage::now_secs();
+        if let Some(entry) = self.cache.get(&url, &[], now) {
+            let status = entry.status;
+            let content_type = entry.content_type.clone();
+            let charset = entry.charset.clone();
+            let body = entry.body.clone();
+            let final_url = entry.final_url.clone();
+            self.cache.touch(&url, now);
+            let doc = page::document_from_fetch(
+                &final_url,
+                &content_type,
+                charset.as_deref(),
+                &body,
+                status,
+            );
+            let tab = &mut self.tabs[index];
+            tab.loading = false;
+            tab.request_id = request_id;
+            tab.arrive(&final_url, doc);
+            // The tools panel lists it too: a page served from the cache is
+            // still a page this run showed, and pretending otherwise would
+            // make the request list lie about what was on screen.
+            self.dev.note(
+                devtools::Level::Info,
+                format!("{url} (from the cache, {status}, {} bytes, no request)", body.len()),
+            );
+            self.status = format!("{} came from the cache.", short_url(&final_url));
+            // The site's own notes are still in the jar; nothing changed.
+            // Only the visit is recorded, so history agrees with the screen.
+            let title = self.tabs[index].title.clone();
+            self.store.add_visit(&final_url, &title, self.private);
+            return;
+        }
+
+        // The notes the site left last time. A private window keeps its own
+        // jar for the run, so nothing here reaches the profile on disk.
+        let cookie_header = self.store.cookies.header_for(&url, now);
+        self.loader.request_asking(
+            self.tabs[index].id,
+            request_id,
+            url,
+            reach,
+            timeout,
+            redirects,
+            crate::net::Method::Get,
+            cookie_header,
+        );
+    }
+
+    /// The notes sites have left: what each site holds, and the way to throw
+    /// one away without throwing them all away.
+    ///
+    /// The values are never shown. A session note is a password in every way
+    /// that matters - anyone who reads it can be you - so the panel says how
+    /// many there are and which site they belong to, and stops there.
+    fn cookies_body(&mut self, ui: &mut egui::Ui) {
+        let now = crate::storage::now_secs();
+        let here = crate::vault::bare_site(&self.active_tab().url);
+        // Copied out first: the panel offers to forget a site, and a button
+        // that mutates the jar cannot be drawn from a borrow of it.
+        let live: Vec<crate::cookies::Cookie> =
+            self.store.cookies.live(now).into_iter().cloned().collect();
+
+        if self.private {
+            ui.label(RichText::new(
+                "This is a private window. Notes sites leave are kept in memory for this window and thrown away when it closes, so nothing here reaches the disk.",
+            ).small().weak());
+            ui.add_space(4.0);
+        }
+
+        if live.is_empty() {
+            ui.label("No site has left a note.");
+            ui.add_space(4.0);
+            ui.label(RichText::new(
+                "A site leaves one when you sign in, and hands it back on the next request so it knows you. That is what makes signing in work at all - and it is also what lets a site follow you, which is why the count is here and not buried in a settings file.",
+            ).small().weak());
+            return;
+        }
+
+        // The site in front of the person first, because that is the question.
+        if !here.is_empty() {
+            let mine: Vec<_> = live.iter().filter(|c| c.domain == here).collect();
+            let signed_in = mine.iter().any(|c| {
+                // A name that reads like a session. This is a hint, not a
+                // claim: a site can call its session anything, and one that
+                // calls it "theme" would be missed. The wording says "looks".
+                let n = c.name.to_ascii_lowercase();
+                n.contains("sid") || n.contains("sess") || n.contains("auth")
+                    || n.contains("token") || n.contains("login") || n.contains("user")
+            });
+            self.group(ui, &format!("This page: {here}"));
+            ui.label(format!(
+                "{} {} held for this site.",
+                mine.len(),
+                if mine.len() == 1 { "note" } else { "notes" }
+            ));
+            if signed_in {
+                ui.label(RichText::new(
+                    "One of them looks like a session, so you are probably signed in here.",
+                ).small());
+            }
+            if ui
+                .add(egui::Button::new(format!("Forget what {here} left")))
+                .clicked()
+            {
+                let gone = self.store.cookies.forget_site(&here);
+                if self.private {
+                    self.status = format!("Forgot {gone} here. A private window keeps none of it anyway.");
+                } else {
+                    self.store.save_cookies();
+                    self.status = format!(
+                        "Forgot {gone} for {here}. The site will treat you as a stranger now."
+                    );
+                }
+            }
+            ui.add_space(8.0);
+        }
+
+        // Every site, then each one's notes, without their values.
+        let sites = self.store.cookies.sites(now);
+        self.group(ui, "Every site that left one");
+        let mut forget: Option<String> = None;
+        for site in &sites {
+            let mine: Vec<_> = live.iter().filter(|c| &c.domain == site).collect();
+            let secure = mine.iter().filter(|c| c.secure).count();
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(site).monospace());
+                ui.label(RichText::new(format!("{}", mine.len())).small().weak());
+                if secure > 0 {
+                    ui.label(
+                        RichText::new("secure")
+                            .small()
+                            .color(egui::Color32::from_rgb(90, 150, 100)),
+                    )
+                    .on_hover_text(format!(
+                        "{secure} of these only travel over https"
+                    ));
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button("Forget").clicked() {
+                        forget = Some(site.clone());
+                    }
+                });
+            });
+        }
+        if let Some(site) = forget {
+            let gone = self.store.cookies.forget_site(&site);
+            if !self.private {
+                self.store.save_cookies();
+            }
+            self.status = format!("Forgot {gone} for {site}.");
+        }
+
+        ui.add_space(10.0);
+        ui.label(RichText::new(format!(
+            "{} {} in all, across {} {}.",
+            live.len(),
+            if live.len() == 1 { "note" } else { "notes" },
+            sites.len(),
+            if sites.len() == 1 { "site" } else { "sites" },
+        )).small().weak());
+        ui.label(RichText::new(
+            "The values are not shown, here or anywhere. A session note is as good as a password: whoever reads it can be you for as long as it lasts.",
+        ).small().weak());
     }
 
     /// The panel for what sites may do: the current site's switches, then
@@ -1177,7 +1387,45 @@ impl App {
             }
             self.dev.record_fetch(&loaded.url, &loaded.outcome, loaded.took_ms);
             match loaded.outcome {
-                crate::net::FetchOutcome::Ok { status, content_type, charset, body, final_url, .. } => {
+                crate::net::FetchOutcome::Ok { status, content_type, charset, body, final_url, cookies, headers, .. } => {
+                    // What the site left behind. A private window takes the
+                    // answer and drops the notes, which is the whole promise
+                    // a private window makes.
+                    if !self.private && !cookies.is_empty() {
+                        let now = crate::storage::now_secs();
+                        let mut kept_a_cookie = false;
+                        for line in &cookies {
+                            match self.store.cookies.store(&final_url, line, now) {
+                                crate::cookies::Took::Refused(why) => self.dev.note(
+                                    devtools::Level::Warn,
+                                    format!("a cookie was refused: {why}"),
+                                ),
+                                _ => kept_a_cookie = true,
+                            }
+                        }
+                        if kept_a_cookie {
+                            self.store.save_cookies();
+                        }
+                    }
+                    // Keep the answer when its own headers allow it. The
+                    // cache applies the rules; this only hands it what the
+                    // site said.
+                    let kept = self.cache.put(
+                        &loaded.url,
+                        &final_url,
+                        status,
+                        &content_type,
+                        charset.as_deref(),
+                        headers,
+                        &body,
+                        crate::storage::now_secs(),
+                    );
+                    if kept {
+                        self.dev.note(
+                            devtools::Level::Info,
+                            format!("{final_url} kept for next time"),
+                        );
+                    }
                     let doc = page::document_from_fetch(&final_url, &content_type, charset.as_deref(), &body, status);
                     let tab = &mut self.tabs[index];
                     tab.arrive(&final_url, doc);
@@ -1742,6 +1990,7 @@ impl App {
             Panel::Permissions => "What sites may do",
             Panel::Logins => "Saved passwords",
             Panel::Addons => "Extensions",
+            Panel::Cookies => "Notes sites left",
             Panel::None => "",
         };
         let mut close = false;
@@ -1781,7 +2030,7 @@ impl App {
     fn side_panel_body(&mut self, ui: &mut egui::Ui) {
         match self.panel {
             Panel::Menu => {
-                let items: [(&str, &str, MenuItem); 23] = [
+                let items: [(&str, &str, MenuItem); 24] = [
                     ("New tab", "Ctrl+T", MenuItem::NewTab),
                     ("Open the last closed tab", "Ctrl+Shift+T", MenuItem::Reopen),
                     ("Put back the last session", "Ctrl+Shift+O", MenuItem::Restore),
@@ -1795,6 +2044,7 @@ impl App {
                     ("What sites may do", "", MenuItem::Permissions),
                     ("Saved passwords", "", MenuItem::Logins),
                     ("Extensions", "", MenuItem::Addons),
+                    ("Notes sites left", "cookies", MenuItem::Cookies),
                     ("__", "", MenuItem::Nothing),
                     ("Settings and profiles", "", MenuItem::Settings),
                     ("Profiles on this computer", "", MenuItem::Profiles),
@@ -1866,6 +2116,7 @@ impl App {
                             MenuItem::Permissions => self.panel = Panel::Permissions,
                             MenuItem::Logins => self.panel = Panel::Logins,
                             MenuItem::Addons => self.panel = Panel::Addons,
+                            MenuItem::Cookies => self.panel = Panel::Cookies,
                             MenuItem::Config => self.panel = Panel::Config,
                             MenuItem::Profiles => {
                                 self.panel = Panel::Settings;
@@ -2237,6 +2488,24 @@ impl App {
                                         self.store.save_logins();
                                         self.status = "Every saved password is forgotten.".to_string();
                                     }
+                                    Some("cache") => {
+                                        let n = self.cache.clear();
+                                        self.status = format!(
+                                            "Threw away {n} kept page{}.",
+                                            if n == 1 { "" } else { "s" }
+                                        );
+                                    }
+                                    Some("cookies") => {
+                                        let n = self.store.cookies.len();
+                                        self.store.cookies.clear();
+                                        if !self.private {
+                                            self.store.save_cookies();
+                                        }
+                                        self.status = format!(
+                                            "Forgot {n} note{}. Every site will treat you as a stranger.",
+                                            if n == 1 { "" } else { "s" }
+                                        );
+                                    }
                                     _ => {}
                                 }
                                 self.clear_arming = None;
@@ -2255,6 +2524,16 @@ impl App {
                                 && ui.add(egui::Button::new("Forget every saved password").min_size(Vec2::new(ui.available_width(), 22.0))).clicked()
                             {
                                 self.clear_arming = Some("logins");
+                            }
+                            if !self.cache.is_empty()
+                                && ui.add(egui::Button::new("Throw away every kept page").min_size(Vec2::new(ui.available_width(), 22.0))).clicked()
+                            {
+                                self.clear_arming = Some("cache");
+                            }
+                            if !self.store.cookies.is_empty()
+                                && ui.add(egui::Button::new("Forget every note a site left").min_size(Vec2::new(ui.available_width(), 22.0))).clicked()
+                            {
+                                self.clear_arming = Some("cookies");
                             }
                         }
                     }
@@ -2564,6 +2843,52 @@ impl App {
                 }
             }
             Panel::Downloads => {
+                // How a file gets here: type its address, or take the one the
+                // page offered. There is no file picker for choosing where it
+                // goes, so the folder is shown and can be typed in.
+                self.group(ui, "Bring a file in");
+                let mut url = self.download_offer.clone().unwrap_or_default();
+                let taken = self.download_offer.take();
+                if taken.is_some() {
+                    ui.label(RichText::new("This page offered a file. Its address is filled in; add it to the list to start.").small().weak());
+                }
+                ui.add(
+                    egui::TextEdit::singleline(&mut url)
+                        .hint_text("the address of the file")
+                        .desired_width(ui.available_width()),
+                );
+                let mut folder_text = self.download_folder.display().to_string();
+                ui.label(RichText::new("Goes in").small().weak());
+                if ui
+                    .add(
+                        egui::TextEdit::singleline(&mut folder_text)
+                            .desired_width(ui.available_width()),
+                    )
+                    .changed()
+                {
+                    self.download_folder = std::path::PathBuf::from(folder_text);
+                }
+                if ui
+                    .add(egui::Button::new("Bring it in").min_size(Vec2::new(ui.available_width(), 24.0)))
+                    .clicked()
+                {
+                    let typed = url.trim().to_string();
+                    if typed.is_empty() {
+                        self.status = "Type the address of the file first.".to_string();
+                    } else {
+                        match self.fetcher.start(&mut self.downloads, &typed, &self.download_folder.clone()) {
+                            Ok(row) => {
+                                let name = self.downloads.rows()[row].file_name.clone();
+                                self.status = format!("Bringing in {name}.");
+                            }
+                            Err(why) => self.status = why,
+                        }
+                    }
+                }
+                // Remember the box's text, so typing across frames works.
+                self.download_offer = if url.trim().is_empty() { None } else { Some(url) };
+                ui.add_space(8.0);
+                self.group(ui, "What has been brought in");
                 let rows: Vec<_> = self.downloads.rows().iter().cloned().collect();
                 if rows.is_empty() {
                     ui.label("Nothing has been brought in yet.");
@@ -2591,7 +2916,7 @@ impl App {
                         ui.add_space(3.0);
                     }
                     if let Some(i) = cancel {
-                        self.downloads.cancel(i);
+                        self.fetcher.stop(&mut self.downloads, i);
                     }
                     ui.add_space(4.0);
                     if ui.button("Forget the finished ones").clicked() {
@@ -2607,6 +2932,9 @@ impl App {
             }
             Panel::Addons => {
                 self.addons_body(ui);
+            }
+            Panel::Cookies => {
+                self.cookies_body(ui);
             }
             Panel::Links => {
                 let links = self.active_tab().doc.links();
@@ -2690,6 +3018,21 @@ impl App {
         r.fact("popups", self.popups.summary());
         r.fact("session offered back", self.last_session.summary());
 
+        r.group("What is being remembered");
+        r.count("notes sites left", self.store.cookies.len());
+        r.count("kept pages", self.cache.len());
+        r.fact(
+            "kept pages take up",
+            format!("{} KB", self.cache.total_bytes() / 1024),
+        );
+        r.fact(
+            "kept pages live",
+            match self.cache.folder() {
+                Some(_) => "in this profile's folder",
+                None => "in memory only (a private window keeps nothing)",
+            },
+        );
+
         r.group("Files this copy reads and writes");
         for name in [
             "history.tsv",
@@ -2697,6 +3040,7 @@ impl App {
             "settings.tsv",
             "prefs.tsv",
             "logins.tsv",
+            "cookies.tsv",
             "permissions.tsv",
             "addons.tsv",
             "session.tsv",
@@ -2803,6 +3147,7 @@ impl App {
 
         let mut clicked: Option<String> = None;
         let mut clicked_new: Option<String> = None;
+        let mut send_form: Option<(String, crate::net::Method)> = None;
         let mut scroll_area = egui::ScrollArea::vertical().auto_shrink([false, false]);
         // A page the tab has just been told to show starts where it was left.
         if let (Some(ScrollTarget::Block(_)), Some(y)) = (target, wanted) {
@@ -2814,6 +3159,13 @@ impl App {
             ui.add_space(pad_top);
             let doc = self.active_tab().doc.clone();
             let outcome = ui_doc::draw(ui, &doc, &style, &mut self.widths, &needle, match_case, target);
+            // Forms, drawn under the page, as fields that can be typed into.
+            // A text layout cannot hold an input box, so the boxes are real
+            // egui widgets laid out here while the words around them are
+            // drawn by the page renderer.
+            if let Some(send) = self.draw_forms(ui) {
+                send_form = Some(send);
+            }
             if let Some(link) = outcome.clicked_link {
                 clicked = Some(link);
             }
@@ -2832,9 +3184,223 @@ impl App {
             self.new_tab(&link);
             self.panel = Panel::None;
         }
-        if let Some(link) = clicked {
+        if let Some((action, method)) = send_form {
             let a = self.active;
-            self.navigate(a, link, true);
+            self.send_to(a, action, method);
+        }
+        if let Some(link) = clicked {
+            // A link to a file is not a page. Opening it as one would show
+            // the first bytes of a zip file as mojibake, which looks like a
+            // broken browser rather than a file the site offered.
+            if offers_a_file(&link) {
+                self.download_offer = Some(link.clone());
+                self.panel = Panel::Downloads;
+                self.status = format!(
+                    "{} is a file, not a page. Its address is in the files panel.",
+                    short_url(&link)
+                );
+                self.dev.note(
+                    devtools::Level::Info,
+                    format!("{link} is a file; offered it for download"),
+                );
+            } else {
+                let a = self.active;
+                self.navigate(a, link, true);
+            }
+        }
+    }
+
+    /// Draw every form on the page as boxes that can be typed into, and say
+    /// who to send when one is submitted.
+    ///
+    /// Returns the address and method when a button was pressed, so the page
+    /// area can do the one thing it is allowed to do with it: ask the network.
+    fn draw_forms(&mut self, ui: &mut egui::Ui) -> Option<(String, crate::net::Method)> {
+        let tab_id = self.active_tab().id;
+        let url = self.active_tab().url.clone();
+        let forms: Vec<(usize, crate::model::Form)> = self.active_tab().doc.blocks
+            .iter()
+            .enumerate()
+            .filter_map(|(i, b)| match b {
+                crate::model::Block::Form(f) => Some((i, f.clone())),
+                _ => None,
+            })
+            .collect();
+        if forms.is_empty() {
+            return None;
+        }
+        let mut out = None;
+        let dark = ui.visuals().dark_mode;
+        for (index, form) in forms {
+            let sendable = form.is_sendable();
+            // The boxes hold what was typed last, so a field keeps its text
+            // while the page is scrolled or the window redrawn.
+            let key = (tab_id, index);
+            let slot = self.typed.entry(key).or_insert_with(|| {
+                form.fields.iter().map(|f| f.value.clone()).collect()
+            });
+            if slot.len() != form.fields.len() {
+                *slot = form.fields.iter().map(|f| f.value.clone()).collect();
+            }
+            egui::Frame::NONE
+                .fill(if dark {
+                    Color32::from_rgb(38, 40, 44)
+                } else {
+                    Color32::from_rgb(240, 238, 232)
+                })
+                .stroke(egui::Stroke::new(
+                    1.0,
+                    if dark { Color32::from_rgb(70, 72, 78) } else { Color32::from_rgb(200, 196, 188) },
+                ))
+                .inner_margin(egui::Margin::symmetric(12, 10))
+                .show(ui, |ui| {
+                    ui.label(RichText::new(
+                        if form.is_post() { "A form, sent as a POST." } else { "A form, sent in the address." },
+                    ).small().weak());
+                    ui.add_space(3.0);
+                    for (fi, field) in form.fields.iter().enumerate() {
+                        if field.kind == "hidden" || field.kind == "submit" {
+                            continue;
+                        }
+                        let label = if field.label.trim().is_empty() {
+                            field.name.clone()
+                        } else {
+                            field.label.trim().to_string()
+                        };
+                        ui.horizontal(|ui| {
+                            ui.add_sized(
+                                Vec2::new(150.0, 20.0),
+                                egui::Label::new(RichText::new(label).small()),
+                            );
+                            ui.add(
+                                egui::TextEdit::singleline(&mut slot[fi])
+                                    .password(field.kind == "password")
+                                    .hint_text(if field.kind == "password" { "password" } else { "" })
+                                    .desired_width(ui.available_width().min(320.0)),
+                            );
+                        });
+                    }
+                    ui.add_space(4.0);
+                    let button = if form.is_post() { "Send this form" } else { "Open with these" };
+                    let r = ui.add_enabled(
+                        sendable,
+                        egui::Button::new(button).min_size(Vec2::new(140.0, 24.0)),
+                    );
+                    if !sendable {
+                        r.on_hover_text("This form has nothing to send.");
+                    } else if r.clicked() {
+                        // Built here, from the boxes, so what is sent is what
+                        // is on the screen rather than what the page said.
+                        let mut filled = form.clone();
+                        for (fi, field) in filled.fields.iter_mut().enumerate() {
+                            if let Some(v) = slot.get(fi) {
+                                field.value = v.clone();
+                            }
+                        }
+                        let method = if filled.is_post() {
+                            let body = filled.body();
+                            crate::net::Method::Post { body }
+                        } else {
+                            crate::net::Method::Get
+                        };
+                        let address = if filled.is_post() {
+                            filled.action.clone()
+                        } else {
+                            filled.get_address()
+                        };
+                        out = Some((address, method));
+                    }
+                });
+            ui.add_space(6.0);
+        }
+        let _ = url;
+        out
+    }
+
+    /// Send a form: either an address with the fields on the end, or a body
+    /// the site reads. Refusals are the same ones a page fetch gets.
+    pub fn send_to(&mut self, index: usize, address: String, method: crate::net::Method) {
+        let reach = page::Reach::from_typed_address(&address);
+        if let Some(reason) = self.blocked_request(&address) {
+            self.status = format!("{reason}. Nothing was sent.");
+            return;
+        }
+        if let crate::net::Method::Post { body } = &method {
+            // A form is a request from this machine to that site, so it must
+            // not be able to reach inside either - and it must not be able to
+            // be huge, because a form body is small by nature.
+            if body.len() > 60_000 {
+                self.status = "That form was too big to send.".to_string();
+                return;
+            }
+            self.status = format!("Sending {} bytes to {}.", body.len(), short_url(&address));
+        }
+        let request_id = self.next_request_id;
+        self.next_request_id += 1;
+        let tab = &mut self.tabs[index];
+        tab.url = address.clone();
+        tab.editable_url = address.clone();
+        tab.loading = true;
+        tab.request_id = request_id;
+        tab.error = None;
+        let timeout = crate::prefs::number_bounded(&self.store.prefs, "network.timeout_seconds", 20)
+            .clamp(3, 60) as u64;
+        let redirects = crate::prefs::number_bounded(&self.store.prefs, "network.redirects_allowed", 6)
+            .clamp(0, 20) as usize;
+        let now = crate::storage::now_secs();
+        let cookie_header = self.store.cookies.header_for(&address, now);
+        self.loader.request_asking(
+            self.tabs[index].id,
+            request_id,
+            address,
+            reach,
+            timeout,
+            redirects,
+            method,
+            cookie_header,
+        );
+    }
+
+    /// Take what the downloads have said since the last frame, and put it in
+    /// the list the panel shows.
+    ///
+    /// The list is the one source of truth: a row that says "downloading"
+    /// really is, because a thread is writing the file.
+    fn collect_downloads(&mut self) {
+        for word in self.fetcher.drain() {
+            match word {
+                crate::fetcher::Word::Started { row, file_name, expected } => {
+                    self.downloads.expect(row, expected);
+                    self.dev.note(
+                        devtools::Level::Info,
+                        format!("bringing in {file_name}"),
+                    );
+                }
+                crate::fetcher::Word::Progress { row, received } => {
+                    self.downloads.advance(row, received);
+                }
+                crate::fetcher::Word::Done { row, received, path } => {
+                    self.downloads.finish(row, received);
+                    self.status = format!(
+                        "{} arrived ({}). It is in {}.",
+                        path.file_name().and_then(|n| n.to_str()).unwrap_or("the file"),
+                        crate::downloads::human_bytes(received),
+                        path.parent().map(|p| p.display().to_string()).unwrap_or_default()
+                    );
+                    self.dev.note(
+                        devtools::Level::Info,
+                        format!("{} arrived, {received} bytes", path.display()),
+                    );
+                }
+                crate::fetcher::Word::Failed { row, why } => {
+                    self.downloads.fail(row, &why);
+                    self.status = format!("A file did not arrive: {why}.");
+                    self.dev.note(devtools::Level::Error, format!("a download failed: {why}"));
+                }
+                crate::fetcher::Word::Cancelled { row } => {
+                    self.dev.note(devtools::Level::Warn, format!("download {row} was stopped"));
+                }
+            }
         }
     }
 
@@ -2908,6 +3474,24 @@ fn short_title(title: &str) -> String {
     }
 }
 
+/// Whether a link points at a file rather than a page.
+///
+/// The test is the end of the path, not a list of the sites that serve files:
+/// an address that ends in `.zip`, `.pdf`, `.mp4` and so on is a file, and an
+/// address on a download host that ends in nothing is still a page. Keeping it
+/// to the extension means a link to a file the program has never heard of is
+/// still treated as one, if its name says so.
+pub fn offers_a_file(url: &str) -> bool {
+    const FILE_ENDS: [&str; 28] = [
+        ".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".7z", ".rar", ".iso", ".dmg", ".exe",
+        ".msi", ".deb", ".rpm", ".apk", ".jar", ".pdf", ".epub", ".mobi", ".mp3", ".mp4",
+        ".mkv", ".avi", ".mov", ".wav", ".flac", ".ogg", ".webm",
+    ];
+    let without_query = url.split(['?', '#']).next().unwrap_or("");
+    let lower = without_query.to_ascii_lowercase();
+    FILE_ENDS.iter().any(|end| lower.ends_with(end))
+}
+
 fn short_url(url: &str) -> String {
     let u = url.trim_start_matches("https://").trim_start_matches("http://").trim_start_matches("bwc://");
     let u = u.trim_end_matches('/');
@@ -2953,11 +3537,15 @@ impl eframe::App for App {
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.collect_results();
+        self.collect_downloads();
         self.handle_shortcuts(ctx);
 
         // A page that is still opening keeps the program asking for repaints,
         // and a still picture needs them too.
-        if self.tabs.iter().any(|t| t.loading) || self.screenshot.is_some() {
+        if self.tabs.iter().any(|t| t.loading)
+            || self.screenshot.is_some()
+            || self.downloads.any_running()
+        {
             ctx.request_repaint();
         }
 

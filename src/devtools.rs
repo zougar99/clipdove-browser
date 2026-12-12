@@ -228,6 +228,12 @@ fn describe(block: &crate::model::Block) -> String {
         Block::Pre(text) => format!("pre   {}", one_line(text)),
         Block::Rule => "rule".to_string(),
         Block::Picture(alt) => format!("image {alt}"),
+        Block::Form(form) => format!(
+            "form  {} {} field{}",
+            form.method.to_ascii_uppercase(),
+            form.fields.len(),
+            if form.fields.len() == 1 { "" } else { "s" }
+        ),
     }
 }
 
