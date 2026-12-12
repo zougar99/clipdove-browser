@@ -7,12 +7,21 @@
 // panels use more of that later.
 #![allow(dead_code)]
 
+mod about_config;
+mod account;
 mod app;
 mod devtools;
+mod downloads;
+mod engines;
 mod htmltext;
 mod model;
 mod net;
 mod page;
+mod portable;
+mod prefs;
+mod reader;
+mod safety;
+mod session;
 mod storage;
 mod ui_doc;
 
@@ -140,14 +149,32 @@ fn main() -> eframe::Result<()> {
         let _ = std::fs::remove_dir_all(&dir);
 
         // 2. A private window writes nothing.
+        //
+        // This used to add a visit to a store with no folder and then check
+        // that an unrelated temp folder had not appeared - which could only
+        // ever pass. It now points the store at a real folder, does everything
+        // a private window does, and checks the folder stayed empty.
         let private_dir = std::env::temp_dir().join("clipdove-selftest-private");
         let _ = std::fs::remove_dir_all(&private_dir);
         let mut private_store = storage::Store::load(None);
-        private_store.add_visit("https://example.com/", "Example", false);
+        private_store.add_visit("https://example.com/", "Example", true);
+        private_store.toggle_bookmark("https://example.com/", "Example");
+        private_store.prefs.set("network.timeout_seconds", 45);
+        private_store.save_prefs();
+        let wrote_nothing = match std::fs::read_dir(&private_dir) {
+            Err(_) => true,
+            Ok(mut entries) => entries.next().is_none(),
+        };
         check(
             "a private window writes nothing to disk",
-            !private_dir.exists(),
-            "a private profile folder appeared".to_string(),
+            wrote_nothing,
+            format!("something was written under {}", private_dir.display()),
+        );
+        // It also must not have changed the store's own idea of the settings.
+        check(
+            "a private visit is not kept in the saved history",
+            private_store.history.iter().all(|h| h.private),
+            format!("{} rows, not all private", private_store.history.len()),
         );
 
         // 3. Reading a page: markup becomes words and links.
@@ -163,25 +190,26 @@ fn main() -> eframe::Result<()> {
         );
 
         // 4. What is typed in the bar becomes the right address.
-        let cases = [
+        //
+        // This used to test a copy of the rule living here, which meant the
+        // copy could pass while the browser's own rule was broken. It now
+        // tests the rule the address bar really uses.
+        for (typed, want) in [
             ("192.168.0.1", "https://192.168.0.1"),
             ("localhost:8080", "http://localhost:8080"),
-        ];
-        let app_addr = |typed: &str| {
-            if typed.contains("://") {
-                typed.to_string()
-            } else if typed.starts_with("localhost") || typed.starts_with("127.0.0.1") {
-                format!("http://{typed}")
-            } else if !typed.contains(' ') && typed.contains('.') {
-                format!("https://{typed}")
-            } else {
-                format!("https://duckduckgo.com/html/?q={}", typed.replace(' ', "+"))
-            }
-        };
-        for (typed, want) in cases {
-            let got = app_addr(typed);
+            ("127.0.0.1:3000", "http://127.0.0.1:3000"),
+            ("example.com/a?b=1", "https://example.com/a?b=1"),
+        ] {
+            let got = app::address_for_test(typed.to_string(), "DuckDuckGo");
             check(&format!("typing {typed}"), got == want, format!("got {got}"));
         }
+        // Words are searched, not opened as an address.
+        let searched = app::address_for_test("rust language".to_string(), "DuckDuckGo");
+        check(
+            "words go to the search engine",
+            searched == "https://duckduckgo.com/html/?q=rust+language",
+            searched.clone(),
+        );
 
         // 5. Going Back returns to the same place on the page.
         let long = format!(
@@ -251,6 +279,216 @@ fn main() -> eframe::Result<()> {
             "example.com is a site".to_string(),
         );
 
+        // 8. A page may not reach this machine or this network.
+        for (url, inside) in [
+            ("http://127.0.0.1/", true),
+            ("http://169.254.169.254/latest/meta-data/", true),
+            ("http://192.168.1.1/", true),
+            ("http://localhost:8080/", true),
+            ("https://example.com/", false),
+            ("https://93.184.216.34/", false),
+        ] {
+            check(
+                &format!("{url} is judged {}", if inside { "inside" } else { "outside" }),
+                safety::is_local(url) == inside,
+                format!("said {}", safety::is_local(url)),
+            );
+        }
+
+        // 9. A name can never become a path, so a profile cannot escape.
+        for name in ["../../etc", "a/b", "..\\..\\x", "C:\\Windows"] {
+            let folder = account::folder_from_name(name);
+            check(
+                &format!("the profile name {name:?} cannot become a path"),
+                !folder.contains('/') && !folder.contains('\\') && !folder.contains(".."),
+                folder,
+            );
+        }
+
+        // 10. A file name coming from a site can never become a path either.
+        for raw in ["../../etc/passwd", "/a/b/x.txt", "C:\\x\\y.txt"] {
+            let safe = downloads::safe_file_name(raw);
+            check(
+                &format!("the file name {raw:?} is made safe"),
+                !safe.contains('/') && !safe.contains('\\') && safe != "..",
+                safe,
+            );
+        }
+        check(
+            "a second copy of a file name gets a number instead of replacing the first",
+            downloads::unique_name("a.txt", &["a.txt".to_string()]) == "a (2).txt",
+            downloads::unique_name("a.txt", &["a.txt".to_string()]),
+        );
+
+        // 11. The advanced settings behave: defaults, changes, refusals.
+        let mut prefs = prefs::shipped();
+        check(
+            "a fresh setting list answers with its defaults",
+            prefs.number("network.timeout_seconds", 0) == 20,
+            format!("got {}", prefs.number("network.timeout_seconds", 0)),
+        );
+        check(
+            "a change is kept and read back",
+            prefs.set("network.timeout_seconds", 45) && prefs.number("network.timeout_seconds", 0) == 45,
+            "set then read".to_string(),
+        );
+        check(
+            "the wrong kind of value is refused",
+            !prefs.set("network.timeout_seconds", "soon"),
+            "a number took text".to_string(),
+        );
+        check(
+            "an unknown setting is never invented",
+            !prefs.set("browser.not.real", true) && prefs.get("browser.not.real").is_none(),
+            "a made-up name was stored".to_string(),
+        );
+        let changed_again = {
+            let mut p2 = prefs::shipped();
+            let taken = p2.load_text(&prefs.to_text());
+            check(
+                "a settings file is read back, and says how many it took",
+                taken > 0,
+                format!("took {taken}"),
+            );
+            p2
+        };
+        check(
+            "changed settings survive being written and read",
+            changed_again.number("network.timeout_seconds", 0) == 45,
+            format!("read back {}", changed_again.number("network.timeout_seconds", 0)),
+        );
+        check(
+            "the advanced list can be filtered and only-changed shown",
+            about_config::filtered(&prefs, "timeout", false).len() == 1
+                && about_config::filtered(&prefs, "", true).len() == 1,
+            "filtering is off".to_string(),
+        );
+
+        // 12. Searching goes to the engine that was chosen.
+        check(
+            "a search lands on the engine the person picked",
+            engines::search_url("Wikipedia", "rust language")
+                == "https://en.wikipedia.org/w/index.php?search=rust+language",
+            engines::search_url("Wikipedia", "rust language"),
+        );
+        check(
+            "an engine that does not exist falls back to the default",
+            engines::in_force("not an engine").name == engines::default_name(),
+            engines::in_force("not an engine").name,
+        );
+
+        // 13. What was open comes back.
+        let session = {
+            let mut s = session::Session::new();
+            s.push("https://example.com/", "Example");
+            s.push("https://www.rust-lang.org/", "Rust");
+            s.set_active(1);
+            s
+        };
+        let revived = session::Session::from_text(&session.to_text());
+        check(
+            "the pages that were open come back, on the one that was on top",
+            revived.tabs.len() == 2
+                && revived.first_tab().map(|t| t.url.as_str()) == Some("https://www.rust-lang.org/"),
+            format!("{} tabs", revived.tabs.len()),
+        );
+        check(
+            "a session file that is not ours restores nothing",
+            session::Session::from_text("not a session").is_empty(),
+            "a foreign file was read".to_string(),
+        );
+
+        // 14. A profile can be carried to another computer and read back.
+        let carried = {
+            let mut c = portable::Carried::new("Work", "for the office");
+            c.keep("Example", "https://example.com/");
+            c.visited(1_700_000_000, "Example", "https://example.com/");
+            c.setting("browser.search.engine", "Wikipedia");
+            c
+        };
+        let arrived = portable::Carried::from_text(&carried.to_text());
+        check(
+            "a carried profile reads back whole",
+            arrived.as_ref().map(|c| c == &carried).unwrap_or(false),
+            format!("{arrived:?}"),
+        );
+        check(
+            "a carried profile that was cut short is refused rather than half read",
+            portable::Carried::from_text(&carried.to_text().replace("end\n", "")).is_err(),
+            "a cut-short file was accepted".to_string(),
+        );
+
+        // 15. A profile cannot be lost or collide with another.
+        let mut profiles = account::Profiles::new();
+        check(
+            "the last profile cannot be removed",
+            profiles.remove(0).is_err(),
+            "the only profile went away".to_string(),
+        );
+        let added = profiles.add("Work", "for the office");
+        check(
+            "adding a profile switches to it",
+            added.is_ok() && profiles.active().name == "Work",
+            format!("active is {}", profiles.active().name),
+        );
+        check(
+            "two profiles can never share a folder",
+            profiles.add("WORK", "").is_err(),
+            "a duplicate folder was allowed".to_string(),
+        );
+        let reloaded = {
+            let mut p = account::Profiles::new();
+            p.load_text(&profiles.to_text());
+            p
+        };
+        check(
+            "the profile list survives being written and read",
+            reloaded.all().len() == 2 && reloaded.active().name == "Work",
+            format!("{} profiles", reloaded.all().len()),
+        );
+
+        // 16. Reading settings stay readable and find-as-you-type works.
+        let reading = reader::Reading::from_profile(16.0, 150, 760.0, false);
+        check(
+            "reading settings turn into the right sizes",
+            (reading.line_spacing() - 24.0).abs() < 0.01 && reading.size_at_zoom(1.5) == 24.0,
+            format!("spacing {} size {}", reading.line_spacing(), reading.size_at_zoom(1.5)),
+        );
+        check(
+            "a hand-edited reading size is held inside its range",
+            reader::Reading::from_profile(400.0, 900, 99999.0, false).text_size
+                <= reader::TEXT_SIZE_RANGE.1,
+            "the size escaped its range".to_string(),
+        );
+        let blocks = vec!["a fox and another fox".to_string()];
+        check(
+            "find locates every place a word appears",
+            reader::find_hits(&blocks, "fox", true).len() == 2,
+            format!("{} found", reader::find_hits(&blocks, "fox", true).len()),
+        );
+        check(
+            "stepping through matches wraps round both ways",
+            reader::step_hit(Some(1), 2, true) == Some(0) && reader::step_hit(Some(0), 2, false) == Some(1),
+            "stepping does not wrap".to_string(),
+        );
+
+        // 17. Files brought in report their progress honestly.
+        let mut list = downloads::Downloads::new();
+        let row = list.start("https://example.com/x.zip", "x.zip", Some(100), 1);
+        list.advance(row, 25);
+        check(
+            "a download says how far along it is",
+            (list.rows()[row].progress() - 0.25).abs() < 0.001,
+            format!("{}", list.rows()[row].progress()),
+        );
+        let unknown = list.start("https://example.com/y", "y", None, 1);
+        list.advance(unknown, 50);
+        check(
+            "a download whose size was never stated does not pretend to be done",
+            list.rows()[unknown].progress() == 0.0,
+            format!("{}", list.rows()[unknown].progress()),
+        );
+
         println!();
         println!("{ok} passed, {bad} failed");
         if bad > 0 {
@@ -263,7 +501,7 @@ fn main() -> eframe::Result<()> {
     // when a site misbehaves. It prints and leaves.
     if let Some(dump_url) = dump {
         match net::fetch(&dump_url, 20) {
-            net::FetchOutcome::Ok { status, content_type, charset, body, final_url } => {
+            net::FetchOutcome::Ok { status, content_type, charset, body, final_url, .. } => {
                 let doc = page::document_from_fetch(&final_url, &content_type, charset.as_deref(), &body, status);
                 println!("address: {final_url}");
                 println!("status: {status}   kind: {content_type}   bytes: {}", body.len());

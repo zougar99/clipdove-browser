@@ -2,6 +2,7 @@
 //! the system TCP stack, plus TLS for https addresses. Nothing here runs a
 //! script or draws anything - it only brings back the page's bytes.
 
+use crate::safety;
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::Arc;
@@ -14,6 +15,8 @@ pub enum FetchOutcome {
         content_type: String,
         charset: Option<String>,
         body: Vec<u8>,
+        /// The `Location:` header, when the site asked us to go elsewhere.
+        redirect: Option<String>,
     },
     Failed {
         url: String,
@@ -23,27 +26,59 @@ pub enum FetchOutcome {
 
 const MAX_BODY: usize = 3 * 1024 * 1024;
 
+/// How many redirects to follow when the caller did not say. Matches the
+/// shipped value of `network.redirects_allowed`, so a caller that forgets to
+/// pass a limit behaves the way a fresh profile does.
+pub const DEFAULT_REDIRECTS: usize = 6;
+
 pub fn fetch(url: &str, timeout_secs: u64) -> FetchOutcome {
-    match fetch_inner(url, timeout_secs) {
+    fetch_with(url, timeout_secs, false)
+}
+
+/// Fetch, saying whether a page may reach this machine and this network.
+///
+/// `allow_local` is false for anything a page asked for. It is true only when
+/// the person typed the address themselves, which is how a browser lets you
+/// open your own router's page while stopping a remote site from reading it.
+pub fn fetch_with(url: &str, timeout_secs: u64, allow_local: bool) -> FetchOutcome {
+    fetch_limited(url, timeout_secs, allow_local, DEFAULT_REDIRECTS)
+}
+
+/// Fetch, saying how many times a site may send us elsewhere first. The limit
+/// comes from `network.redirects_allowed`, so the settings page and the
+/// network layer cannot disagree about it.
+pub fn fetch_limited(
+    url: &str,
+    timeout_secs: u64,
+    allow_local: bool,
+    redirects_allowed: usize,
+) -> FetchOutcome {
+    match fetch_inner(url, timeout_secs, allow_local, redirects_allowed) {
         Ok(o) => o,
         Err(message) => FetchOutcome::Failed { url: url.to_string(), message },
     }
 }
 
-fn fetch_inner(url: &str, timeout_secs: u64) -> Result<FetchOutcome, String> {
+fn fetch_inner(
+    url: &str,
+    timeout_secs: u64,
+    allow_local: bool,
+    redirects_allowed: usize,
+) -> Result<FetchOutcome, String> {
     // Sites often answer with "it's over there" (301, 302, 307, 308). A browser
-    // follows that, so we do too, a few times at most, and never in a circle.
+    // follows that, so we do too, up to the number the person set, and never in
+    // a circle.
     let mut current = url.trim().to_string();
     let mut seen: Vec<String> = Vec::new();
-    for _ in 0..6 {
-        let outcome = fetch_once(&current, timeout_secs)?;
-        let FetchOutcome::Ok { status, final_url, .. } = &outcome else {
+    for _ in 0..=redirects_allowed {
+        let outcome = fetch_once(&current, timeout_secs, allow_local)?;
+        let FetchOutcome::Ok { status, redirect, .. } = &outcome else {
             return Ok(outcome);
         };
         if !matches!(status, 301 | 302 | 303 | 307 | 308) {
             return Ok(outcome);
         }
-        let Some(next) = redirect_target(&current) else {
+        let Some(next) = redirect_target(redirect.as_deref(), &current) else {
             // A redirect with nowhere to go: show what came back.
             return Ok(outcome);
         };
@@ -52,15 +87,22 @@ fn fetch_inner(url: &str, timeout_secs: u64) -> Result<FetchOutcome, String> {
         }
         seen.push(current.clone());
         current = next;
-        let _ = final_url;
+        // A site that keeps sending us on gets cut off here, and the last
+        // answer it gave is what the person sees.
     }
-    fetch_once(&current, timeout_secs)
+    fetch_once(&current, timeout_secs, allow_local)
 }
 
-/// Follow a redirect's `Location:` header, made absolute against the address we
-/// asked for. Returns None when there is no such header.
-fn redirect_target(url: &str) -> Option<String> {
-    let raw = REDIRECT.with(|r| r.borrow().clone())?;
+/// A redirect's `Location:` header, made absolute against the address we asked
+/// for. Returns None when there is no such header.
+///
+/// The header is passed in rather than remembered in a thread-local. A
+/// remembered one belonged to whichever request happened to run last on this
+/// thread, so two tabs sharing a thread could hand each other's redirect to the
+/// wrong page - and a request that failed before setting it would read the
+/// previous request's header and jump somewhere nobody asked to go.
+fn redirect_target(location: Option<&str>, url: &str) -> Option<String> {
+    let raw = location?;
     let raw = raw.trim();
     if raw.is_empty() {
         return None;
@@ -93,12 +135,15 @@ fn authority_of(t: &Target) -> String {
     }
 }
 
-thread_local! {
-    /// Where the last answer told us to go instead.
-    static REDIRECT: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+/// A resolved address, written the way `safety` reads it.
+fn blocked_number(dotted: &str) -> bool {
+    match safety::Ipv4::parse(dotted) {
+        Some(ip) => safety::resolved_is_local(ip),
+        None => false,
+    }
 }
 
-fn fetch_once(url: &str, timeout_secs: u64) -> Result<FetchOutcome, String> {
+fn fetch_once(url: &str, timeout_secs: u64, allow_local: bool) -> Result<FetchOutcome, String> {
     let target = Target::parse(url)?;
     let timeout = Duration::from_secs(timeout_secs.clamp(3, 60));
     let addr = format!("{}:{}", target.host, target.port);
@@ -106,6 +151,32 @@ fn fetch_once(url: &str, timeout_secs: u64) -> Result<FetchOutcome, String> {
         .to_socket_addrs()
         .map_err(|e| format!("couldn't look up {} ({e})", target.host))?
         .collect();
+    // A name can resolve to a machine on this network even though the address
+    // it was written as looks public - "localhost.example.com" pointing at
+    // 127.0.0.1 is the usual trick. The check therefore happens on the
+    // resolved numbers, not on the text: any address that reaches inside is
+    // refused unless the person asked for that machine on purpose.
+    if !allow_local {
+        let inside: Vec<String> = sockaddrs
+            .iter()
+            .filter_map(|sa| match sa {
+                std::net::SocketAddr::V4(v4) => {
+                    let o = v4.ip().octets();
+                    Some(format!("{}.{}.{}.{}", o[0], o[1], o[2], o[3]))
+                }
+                std::net::SocketAddr::V6(_) => None,
+            })
+            .filter(|dotted| blocked_number(dotted))
+            .collect();
+        if !inside.is_empty() {
+            return Err(format!(
+                "{} is on this machine or this network, and a page is not allowed to reach it. \
+                 Type the address yourself if you meant to open it.",
+                target.host
+            ));
+        }
+    }
+
     let mut last_err = String::from("no address to connect to");
     let mut stream: Option<TcpStream> = None;
     for sa in sockaddrs {
@@ -152,8 +223,11 @@ fn fetch_once(url: &str, timeout_secs: u64) -> Result<FetchOutcome, String> {
     read_http(&raw, &target)
 }
 
+#[derive(Debug)]
 struct Target {
     tls: bool,
+    /// Set when the address had a name and password in front of the host.
+    had_userinfo: bool,
     host: String,
     port: u16,
     /// Path plus query, always starting with '/'.
@@ -176,6 +250,10 @@ impl Target {
             Some(pos) => (&rest[..pos], &rest[pos..]),
             None => (rest, "/"),
         };
+        // `https://user:pass@host/` puts a name and password before the host.
+        // Nothing here needs them, and sending them would put a password in a
+        // request for no reason, so they are dropped and noted.
+        let had_userinfo = authority.contains('@');
         let authority = authority.rsplit('@').next().unwrap_or(authority);
         let (host, port) = match authority.rsplit_once(':') {
             Some((h, p)) if p.chars().all(|c| c.is_ascii_digit()) && !p.is_empty() => {
@@ -187,7 +265,7 @@ impl Target {
             return Err("that address has no site name".to_string());
         }
         let path = if path.is_empty() { "/".to_string() } else { path.to_string() };
-        Ok(Target { tls, host, port, path, url: url.to_string() })
+        Ok(Target { tls, had_userinfo, host, port, path, url: url.to_string() })
     }
 }
 
@@ -271,12 +349,15 @@ fn read_http(raw: &[u8], target: &Target) -> Result<FetchOutcome, String> {
     if body.len() > MAX_BODY {
         body.truncate(MAX_BODY);
     }
-    if userinfo_present(target) {
-        // Nothing to do; kept explicit so credentials in a URL are never sent on.
-    }
+    // `Target::parse` dropped any name and password; `read_http` has no way to
+    // put them back, so the request that went out never carried them.
+    debug_assert!(
+        !userinfo_present(target) || !target.host.contains('@'),
+        "a name or password survived into the request"
+    );
 
-    // Hand the redirect back to the caller, which decides whether to follow it.
-    REDIRECT.with(|r| *r.borrow_mut() = location);
+    // The header travels with the answer, so the caller that asked for this
+    // page is the only one that can act on it.
 
     Ok(FetchOutcome::Ok {
         final_url: target.url.clone(),
@@ -284,11 +365,18 @@ fn read_http(raw: &[u8], target: &Target) -> Result<FetchOutcome, String> {
         content_type,
         charset,
         body,
+        redirect: location,
     })
 }
 
-fn userinfo_present(_t: &Target) -> bool {
-    false
+/// Whether the address the person typed carried a name and password before the
+/// host, as in `https://user:pass@example.com/`.
+///
+/// Nothing here needs them, and sending them on would put a password in a
+/// request for no reason, so they are dropped when the address is read. This
+/// stays so the drop is visible rather than silently assumed.
+fn userinfo_present(t: &Target) -> bool {
+    t.had_userinfo
 }
 
 fn dechunk(body: &[u8]) -> Vec<u8> {
@@ -346,5 +434,76 @@ pub fn bytes_to_text(body: &[u8], charset: Option<&str>) -> String {
         },
         Some("iso-8859-1") | Some("latin1") | Some("windows-1252") => body.iter().map(|b| *b as char).collect(),
         Some(_) => String::from_utf8_lossy(body).to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_redirect_is_read_against_the_page_it_came_from() {
+        // Absolute: taken as written.
+        assert_eq!(
+            redirect_target(Some("https://example.org/x"), "https://example.com/a/b"),
+            Some("https://example.org/x".to_string())
+        );
+        // Root-relative: same site, same scheme and port.
+        assert_eq!(
+            redirect_target(Some("/moved"), "https://example.com/a/b"),
+            Some("https://example.com/moved".to_string())
+        );
+        // Protocol-relative: same scheme.
+        assert_eq!(
+            redirect_target(Some("//elsewhere.example/y"), "https://example.com/a"),
+            Some("https://elsewhere.example/y".to_string())
+        );
+        // Plain-relative: replaces the last part of the path.
+        assert_eq!(
+            redirect_target(Some("c"), "https://example.com/a/b"),
+            Some("https://example.com/a/c".to_string())
+        );
+        // An unusual port is kept.
+        assert_eq!(
+            redirect_target(Some("/x"), "http://example.com:8080/a"),
+            Some("http://example.com:8080/x".to_string())
+        );
+    }
+
+    #[test]
+    fn a_missing_or_empty_redirect_goes_nowhere() {
+        assert_eq!(redirect_target(None, "https://example.com/"), None);
+        assert_eq!(redirect_target(Some("   "), "https://example.com/"), None);
+    }
+
+    #[test]
+    fn a_name_and_password_in_an_address_never_reach_the_request() {
+        let t = Target::parse("https://user:hunter2@example.com/private").unwrap();
+        assert_eq!(t.host, "example.com");
+        assert!(!t.host.contains('@'));
+        assert!(t.had_userinfo, "the drop should be noted, not silent");
+        let request = build_request(&t);
+        assert!(
+            !request.contains("hunter2") && !request.contains("user:"),
+            "a password went out in the request: {request}"
+        );
+    }
+
+    #[test]
+    fn an_ordinary_address_is_not_marked_as_carrying_credentials() {
+        let t = Target::parse("https://example.com/a").unwrap();
+        assert!(!t.had_userinfo);
+    }
+
+    #[test]
+    fn an_address_without_a_scheme_is_refused_plainly() {
+        let e = Target::parse("example.com/a").unwrap_err();
+        assert!(e.contains("isn't an address"), "{e}");
+    }
+
+    #[test]
+    fn a_scheme_we_do_not_handle_is_named_in_the_refusal() {
+        let e = Target::parse("ftp://example.com/a").unwrap_err();
+        assert!(e.contains("ftp"), "{e}");
     }
 }

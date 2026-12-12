@@ -19,6 +19,10 @@ pub enum Panel {
     Settings,
     Links,
     Tools,
+    /// The advanced settings list, the way about:config shows it.
+    Config,
+    /// Files being brought in, and the ones already here.
+    Downloads,
 }
 
 /// What one row of the menu does. Keeping it as a value, rather than matching
@@ -39,6 +43,14 @@ pub enum MenuItem {
     Bigger,
     Smaller,
     Nothing,
+    /// Put back what was open last time.
+    Restore,
+    /// The advanced settings list.
+    Config,
+    /// Files brought in.
+    Downloads,
+    /// All the profiles on this computer.
+    Profiles,
 }
 
 pub struct App {
@@ -62,25 +74,53 @@ pub struct App {
     pub closed_tabs: Vec<String>,
     /// Which group of settings is on show.
     pub settings_tab: SettingsTab,
+    /// Files being brought in, and the ones already here.
+    pub downloads: crate::downloads::Downloads,
+    /// What was open when the program last closed, offered at the next start.
+    pub last_session: crate::session::Session,
+    /// Where the profile lives, so the session file has somewhere to go.
+    pub data_folder: Option<std::path::PathBuf>,
+    /// The other profiles on this computer.
+    pub profiles: crate::account::Profiles,
+    /// Set once the offer to put back the last session has been used or waved
+    /// away, so it does not keep asking within one run.
+    pub session_offer_done: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SettingsTab {
     General,
+    Reading,
     Search,
+    Downloads,
     Account,
     Privacy,
+    Advanced,
 }
 
 impl SettingsTab {
     pub fn title(self) -> &'static str {
         match self {
             SettingsTab::General => "Opening",
+            SettingsTab::Reading => "Reading",
             SettingsTab::Search => "Searching",
-            SettingsTab::Account => "Your account",
+            SettingsTab::Downloads => "Downloads",
+            SettingsTab::Account => "Profiles",
             SettingsTab::Privacy => "Privacy",
+            SettingsTab::Advanced => "Advanced",
         }
     }
+
+    /// Every group, in the order the settings panel shows them.
+    pub const ALL: [SettingsTab; 7] = [
+        SettingsTab::General,
+        SettingsTab::Reading,
+        SettingsTab::Search,
+        SettingsTab::Downloads,
+        SettingsTab::Account,
+        SettingsTab::Privacy,
+        SettingsTab::Advanced,
+    ];
 }
 
 pub struct SettingsDraft {
@@ -90,6 +130,19 @@ pub struct SettingsDraft {
     pub match_case_default: bool,
     pub search_in_new_tab: bool,
     pub account_name: String,
+    /// The search engine picked by name, from `engines::shipped`.
+    pub search_engine: String,
+    /// The engine used in a private window.
+    pub private_engine: String,
+    /// The reading settings, edited as text so a half-typed number is never
+    /// silently turned into something else.
+    pub text_size: String,
+    pub line_height: String,
+    pub max_width: String,
+    pub justify: bool,
+    /// The filter box on the advanced settings page.
+    pub config_search: String,
+    pub config_only_changed: bool,
 }
 
 impl SettingsDraft {
@@ -101,6 +154,21 @@ impl SettingsDraft {
             match_case_default: store.settings.match_case_default,
             search_in_new_tab: store.settings.new_tab_for_search,
             account_name: store.settings.account_name.clone(),
+            search_engine: store.prefs.text("browser.search.engine", "DuckDuckGo"),
+            private_engine: store.prefs.text("browser.search.private_engine", "DuckDuckGo"),
+            text_size: crate::prefs::number_bounded(&store.prefs, "browser.reader.text_size", 16)
+                .to_string(),
+            line_height: crate::prefs::number_bounded(
+                &store.prefs,
+                "browser.reader.line_height_percent",
+                150,
+            )
+            .to_string(),
+            max_width: crate::prefs::number_bounded(&store.prefs, "browser.reader.max_width", 760)
+                .to_string(),
+            justify: store.prefs.switch("browser.reader.justify", false),
+            config_search: String::new(),
+            config_only_changed: false,
         }
     }
 }
@@ -128,6 +196,98 @@ fn data_dir(private: bool) -> Option<std::path::PathBuf> {
     Some(base.join("ClipDove").join("Profile"))
 }
 
+/// One line saying what kind of value a setting holds, and its range when it
+/// has one. Used as the hover hint in the full list.
+fn describe_kind(kind: crate::prefs::Kind, name: &str) -> String {
+    match kind {
+        crate::prefs::Kind::Switch => "true or false".to_string(),
+        crate::prefs::Kind::Number => {
+            let bounds = crate::about_config::bounds_line(name);
+            if bounds.is_empty() {
+                "a whole number".to_string()
+            } else {
+                bounds
+            }
+        }
+        crate::prefs::Kind::Text => "a line of text".to_string(),
+    }
+}
+
+/// Whether something typed looks like an address rather than words to search.
+///
+/// Kept free of any window state so it can be checked on its own, and so the
+/// address bar, the "open in a new tab" rule and the self-test all agree.
+pub fn looks_like_address(input: &str) -> bool {
+    let t = input.trim();
+    if t.starts_with("bwc://")
+        || t.starts_with("http://")
+        || t.starts_with("https://")
+        || t.starts_with("about:")
+        || t == "bwc"
+    {
+        return true;
+    }
+    if t.contains(char::is_whitespace) {
+        return false;
+    }
+    if !t.chars().all(|c| c.is_ascii_alphanumeric() || "-._/:?#%&=~+@".contains(c)) {
+        return false;
+    }
+    // A name and port with no dot - "localhost:8080", "myrouter:80" - is an
+    // address. The old rule insisted on a dot, so typing your own machine and
+    // a port searched the web for it instead of opening it, which is exactly
+    // wrong for the one machine a person knows is there.
+    if let Some((host, port)) = t.rsplit_once(':') {
+        if !host.is_empty()
+            && !port.is_empty()
+            && port.chars().all(|c| c.is_ascii_digit())
+            && port.parse::<u16>().is_ok()
+            && !host.chars().all(|c| c.is_ascii_digit())
+        {
+            return true;
+        }
+    }
+    t.contains('.') && !t.starts_with('.') && !t.ends_with('.')
+}
+
+/// What an address-bar entry becomes: an address, one of our own pages, or a
+/// search for the words, under the engine named.
+///
+/// This is the one place the rule lives. `App` calls it, and the self-test
+/// calls it, so a change here cannot pass a check while the window does
+/// something else.
+pub fn address_for_test(input: String, engine_name: &str) -> String {
+    let t = input.trim();
+    if t.starts_with("bwc://") || t.starts_with("http://") || t.starts_with("https://") {
+        return t.to_string();
+    }
+    if t.starts_with("about:") {
+        let rest = t.trim_start_matches("about:");
+        return format!("bwc://{}", if rest.is_empty() { "about" } else { rest });
+    }
+    if t == "bwc" {
+        return "bwc://home".to_string();
+    }
+    if looks_like_address(t) {
+        // A bare name:port is something on this machine or this network, which
+        // is spoken to in the clear. Anything with a dot is treated as a public
+        // site and gets a secure connection by default.
+        let bare_name_and_port = t.rsplit_once(':').is_some_and(|(host, port)| {
+            !host.contains('.') && port.chars().all(|c| c.is_ascii_digit())
+        });
+        let scheme = if bare_name_and_port
+            || t.starts_with("localhost")
+            || t.starts_with("127.0.0.1")
+        {
+            "http"
+        } else {
+            "https"
+        };
+        return format!("{scheme}://{t}");
+    }
+    crate::engines::search_url(engine_name, t)
+}
+
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, private: bool, start_url: Option<String>, home_override: Option<String>) -> App {
         let mut store = Store::load(data_dir(private));
@@ -141,6 +301,21 @@ impl App {
             Some(d) => d,
             None => placeholder(&first_url),
         };
+
+        // Where this profile lives, and what the others are. A private window
+        // keeps no folder at all, so it also keeps no profile list.
+        let data_folder = data_dir(private);
+        let mut profiles = crate::account::Profiles::new();
+        let mut last_session = crate::session::Session::new();
+        if let Some(folder) = &data_folder {
+            let base = folder.parent().unwrap_or(folder);
+            if let Ok(text) = std::fs::read_to_string(base.join("profiles.tsv")) {
+                profiles.load_text(&text);
+            }
+            if let Ok(text) = std::fs::read_to_string(folder.join("session.tsv")) {
+                last_session = crate::session::Session::from_text(&text);
+            }
+        }
 
         let mut app = App {
             tabs: vec![Tab::blank(1, &first_url, doc)],
@@ -160,6 +335,11 @@ impl App {
             dev: DevTools::default(),
             closed_tabs: Vec::new(),
             settings_tab: SettingsTab::General,
+            downloads: crate::downloads::Downloads::new(),
+            session_offer_done: false,
+            last_session,
+            data_folder,
+            profiles,
         };
 
         let ctx = &cc.egui_ctx;
@@ -215,6 +395,14 @@ impl App {
             "search" => {
                 self.panel = Panel::Settings;
                 self.settings_tab = SettingsTab::Search;
+            }
+            "downloads" | "files" => self.panel = Panel::Downloads,
+            "config" | "advanced" | "settings-advanced" => {
+                self.panel = Panel::Config;
+            }
+            "reading" => {
+                self.panel = Panel::Settings;
+                self.settings_tab = SettingsTab::Reading;
             }
             "links" => self.panel = Panel::Links,
             "tools" => {
@@ -329,47 +517,37 @@ impl App {
             ))])],
             notice: None,
         };
-        self.loader.request(self.tabs[index].id, request_id, url);
+        // Whether this address may reach the machine it runs on. Only an
+        // address the person typed can; a link followed from a page cannot.
+        let reach = page::Reach::from_typed_address(&url);
+        // The limits the person set, so the settings page and the network
+        // layer cannot disagree about how patient a fetch is.
+        let timeout = crate::prefs::number_bounded(&self.store.prefs, "network.timeout_seconds", 20)
+            .clamp(3, 60) as u64;
+        let redirects = crate::prefs::number_bounded(&self.store.prefs, "network.redirects_allowed", 6)
+            .clamp(0, 20) as usize;
+        self.loader.request(self.tabs[index].id, request_id, url, reach, timeout, redirects);
     }
 
     /// Whether something typed looks like an address rather than words to
     /// search for. Kept as one rule so every part agrees on it.
     pub fn looks_like_address(&self, input: &str) -> bool {
-        let t = input.trim();
-        if t.starts_with("bwc://") || t.starts_with("http://") || t.starts_with("https://") || t.starts_with("about:") || t == "bwc" {
-            return true;
-        }
-        !t.contains(char::is_whitespace)
-            && t.contains('.')
-            && !t.starts_with('.')
-            && !t.ends_with('.')
-            && t.chars().all(|c| c.is_ascii_alphanumeric() || "-._/:?#%&=~+@".contains(c))
+        looks_like_address(input)
     }
 
     /// Decide what an address-bar entry means: an address, one of our own
     /// pages, or words to search for.
     pub fn address_to_url(&self, input: &str) -> String {
-        let t = input.trim();
-        if t.starts_with("bwc://") || t.starts_with("http://") || t.starts_with("https://") {
-            return t.to_string();
-        }
-        if t.starts_with("about:") {
-            let rest = t.trim_start_matches("about:");
-            return format!("bwc://{}", if rest.is_empty() { "about" } else { rest });
-        }
-        if t == "bwc" {
-            return "bwc://home".to_string();
-        }
-        if self.looks_like_address(t) {
-            let scheme = if t.starts_with("localhost") || t.starts_with("127.0.0.1") {
-                "http"
-            } else {
-                "https"
-            };
-            return format!("{scheme}://{t}");
-        }
-        let q = percent_encode(t);
-        self.store.settings.search_url.replace("%s", &q)
+        // A private window can search through a different engine, the way a
+        // browser keeps one apart for private windows.
+        let engine_name = if self.private {
+            self.store.prefs.text("browser.search.private_engine", "DuckDuckGo")
+        } else {
+            self.store.prefs.text("browser.search.engine", "DuckDuckGo")
+        };
+        // One rule for the whole program, so what the self-test checks is
+        // exactly what the address bar does.
+        address_for_test(input.to_string(), &engine_name)
     }
 
     fn collect_results(&mut self) {
@@ -380,7 +558,7 @@ impl App {
             }
             self.dev.record_fetch(&loaded.url, &loaded.outcome, loaded.took_ms);
             match loaded.outcome {
-                crate::net::FetchOutcome::Ok { status, content_type, charset, body, final_url } => {
+                crate::net::FetchOutcome::Ok { status, content_type, charset, body, final_url, .. } => {
                     let doc = page::document_from_fetch(&final_url, &content_type, charset.as_deref(), &body, status);
                     let tab = &mut self.tabs[index];
                     tab.arrive(&final_url, doc);
@@ -398,6 +576,136 @@ impl App {
         }
     }
 
+    /// Put back the tabs the last run left, newest first, on the page each one
+    /// was showing. Refuses when there is nothing saved, so a fresh profile
+    /// does not open a blank tab in the name of restoring.
+    pub fn restore_last_session(&mut self) -> bool {
+        if self.last_session.is_empty() {
+            return false;
+        }
+        // Copied out first: opening a tab needs `self` mutably, so looping
+        // over the saved list in place would be borrowing it twice.
+        let count = self.last_session.tabs.len();
+        let addresses: Vec<String> = self.last_session.tabs.iter().map(|t| t.url.clone()).collect();
+        for address in addresses {
+            self.new_tab(&address);
+        }
+        let wanted = self.last_session.active.min(self.tabs.len().saturating_sub(1));
+        self.active = wanted;
+        self.status = format!(
+            "Put back {} from the last run.",
+            if count == 1 { "1 tab".to_string() } else { format!("{count} tabs") }
+        );
+        true
+    }
+
+    /// Write what is open now, so the next start can offer it. A private
+    /// window writes nothing at all.
+    pub fn save_session(&self) {
+        let Some(folder) = &self.data_folder else { return };
+        let mut session = crate::session::Session::new();
+        for tab in &self.tabs {
+            session.push(&tab.url, &tab.title);
+        }
+        if session.is_empty() {
+            // Nothing worth keeping: remove the old file rather than leave a
+            // stale one that would reopen pages the person has finished with.
+            let _ = std::fs::remove_file(folder.join("session.tsv"));
+            return;
+        }
+        session.set_active(self.active);
+        let _ = std::fs::write(folder.join("session.tsv"), session.to_text());
+    }
+
+    /// Where a carried profile file goes: next to the profile folder.
+    pub fn carry_path(&self) -> Option<std::path::PathBuf> {
+        let folder = self.data_folder.as_ref()?;
+        let base = folder.parent().unwrap_or(folder);
+        Some(base.join(format!("{}.clipdove-profile.txt", self.profiles.active_folder())))
+    }
+
+    /// Pack this profile into one text file a person can carry. Refused in a
+    /// private window, which has nothing to carry.
+    pub fn write_carried_profile(&mut self) {
+        let Some(path) = self.carry_path() else {
+            self.status = "A private window keeps nothing, so there is nothing to pack.".to_string();
+            return;
+        };
+        let mut carried = crate::portable::Carried::new(
+            &self.profiles.active().name,
+            &self.profiles.active().note,
+        );
+        for b in &self.store.bookmarks {
+            carried.keep(&b.title, &b.url);
+        }
+        for h in self.store.history.iter().filter(|h| !h.private) {
+            carried.visited(h.when, &h.title, &h.url);
+        }
+        for line in self.store.prefs.to_text().lines() {
+            if let Some((name, value)) = line.split_once('\t') {
+                carried.setting(name, value);
+            }
+        }
+        match std::fs::write(&path, carried.to_text()) {
+            Ok(()) => {
+                self.status = format!("Packed: {}", carried.summary());
+            }
+            Err(e) => {
+                self.status = format!("Could not write the file: {e}");
+            }
+        }
+    }
+
+    /// Read a carried profile file back into this profile. Refused when the
+    /// file is not one of ours, or is damaged.
+    pub fn read_carried_profile(&mut self, path: &std::path::Path) {
+        let text = match std::fs::read_to_string(path) {
+            Ok(t) => t,
+            Err(e) => {
+                self.status = format!("Could not read that file: {e}");
+                return;
+            }
+        };
+        match crate::portable::Carried::from_text(&text) {
+            Ok(carried) => {
+                let mut kept = 0;
+                for b in &carried.bookmarks {
+                    if !self.store.is_bookmarked(&b.url) {
+                        self.store.bookmarks.push(crate::storage::Bookmark {
+                            url: b.url.clone(),
+                            title: b.title.clone(),
+                            folder: "Carried over".to_string(),
+                        });
+                        kept += 1;
+                    }
+                }
+                for (name, value) in &carried.settings {
+                    if let Some(kind) = self.store.prefs.kind_of(name) {
+                        if let Some(v) = crate::about_config::value_from_text(kind, value) {
+                            self.store.prefs.set(name, v);
+                        }
+                    }
+                }
+                self.store.save_prefs();
+                self.settings_draft = SettingsDraft::from_store(&self.store);
+                self.status = format!(
+                    "Read {} from {}: {kept} new kept {}.",
+                    carried.summary(),
+                    carried.name,
+                    if kept == 1 { "page" } else { "pages" }
+                );
+            }
+            Err(why) => self.status = why,
+        }
+    }
+
+    /// Write the profile list. A private window has no list to write.
+    pub fn save_profiles(&self) {
+        let Some(folder) = &self.data_folder else { return };
+        let base = folder.parent().unwrap_or(folder);
+        let _ = std::fs::write(base.join("profiles.tsv"), self.profiles.to_text());
+    }
+
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
         let ctrl = KeyboardShortcut::new(Modifiers::CTRL, Key::T);
         let ctrl_w = KeyboardShortcut::new(Modifiers::CTRL, Key::W);
@@ -412,6 +720,8 @@ impl App {
         let ctrl_zero = KeyboardShortcut::new(Modifiers::CTRL, Key::Num0);
         let ctrl_shift_i = KeyboardShortcut::new(Modifiers::CTRL | Modifiers::SHIFT, Key::I);
         let ctrl_shift_t = KeyboardShortcut::new(Modifiers::CTRL | Modifiers::SHIFT, Key::T);
+        let ctrl_shift_j = KeyboardShortcut::new(Modifiers::CTRL | Modifiers::SHIFT, Key::J);
+        let ctrl_shift_o = KeyboardShortcut::new(Modifiers::CTRL | Modifiers::SHIFT, Key::O);
         let alt_left = KeyboardShortcut::new(Modifiers::ALT, Key::ArrowLeft);
         let alt_right = KeyboardShortcut::new(Modifiers::ALT, Key::ArrowRight);
 
@@ -425,6 +735,14 @@ impl App {
         }
         if ctx.input_mut(|i| i.consume_shortcut(&ctrl_shift_t)) {
             self.reopen_closed_tab();
+        }
+        // Ctrl+Shift+O: what was open last time.
+        if ctx.input_mut(|i| i.consume_shortcut(&ctrl_shift_o)) {
+            self.restore_last_session();
+        }
+        // Ctrl+Shift+J: the downloads list.
+        if ctx.input_mut(|i| i.consume_shortcut(&ctrl_shift_j)) {
+            self.panel = if self.panel == Panel::Downloads { Panel::None } else { Panel::Downloads };
         }
         if ctx.input_mut(|i| i.consume_shortcut(&ctrl_l)) {
             self.focus_address = true;
@@ -636,6 +954,36 @@ impl App {
         });
     }
 
+    /// The offer to put back what was open last time.
+    ///
+    /// This asks rather than doing it. A browser that silently reopens a dozen
+    /// tabs every morning is the reason some people stop closing the window,
+    /// so the offer sits there until it is used or waved away, and it never
+    /// appears in a private window, which kept nothing to put back.
+    fn restore_prompt(&mut self, ui: &mut egui::Ui) {
+        if self.private || self.last_session.is_empty() || self.session_offer_done {
+            return;
+        }
+        let summary = self.last_session.summary();
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(format!("You had {summary} open.")).small());
+            if ui.button("Put them back").on_hover_text("Ctrl+Shift+O").clicked() {
+                self.session_offer_done = true;
+                self.restore_last_session();
+            }
+            if ui.button("Start fresh").clicked() {
+                // Starting fresh also removes the old list, so the offer does
+                // not come back on the next start.
+                self.session_offer_done = true;
+                self.last_session = crate::session::Session::new();
+                if let Some(folder) = &self.data_folder {
+                    let _ = std::fs::remove_file(folder.join("session.tsv"));
+                }
+            }
+        });
+        ui.add_space(2.0);
+    }
+
     fn find_bar(&mut self, ui: &mut egui::Ui) {
         let mut match_case_current = self.active_tab().find.match_case;
         let mut close = false;
@@ -708,6 +1056,8 @@ impl App {
             Panel::Settings => "Settings",
             Panel::Links => "Links on this page",
             Panel::Tools => "Tools for developers",
+            Panel::Config => "Every setting",
+            Panel::Downloads => "Files brought in",
             Panel::None => "",
         };
         let mut close = false;
@@ -747,17 +1097,21 @@ impl App {
     fn side_panel_body(&mut self, ui: &mut egui::Ui) {
         match self.panel {
             Panel::Menu => {
-                let items: [(&str, &str, MenuItem); 16] = [
+                let items: [(&str, &str, MenuItem); 20] = [
                     ("New tab", "Ctrl+T", MenuItem::NewTab),
                     ("Open the last closed tab", "Ctrl+Shift+T", MenuItem::Reopen),
+                    ("Put back the last session", "Ctrl+Shift+O", MenuItem::Restore),
                     ("New private window", "its own window", MenuItem::PrivateHint),
                     ("__", "", MenuItem::Nothing),
+                    ("Files brought in", "Ctrl+Shift+J", MenuItem::Downloads),
                     ("Everything kept", "Ctrl+B", MenuItem::Kept),
                     ("Everything visited", "Ctrl+H", MenuItem::Visited),
                     ("Find on this page", "Ctrl+F", MenuItem::Find),
                     ("Links on this page", "", MenuItem::Links),
                     ("__", "", MenuItem::Nothing),
-                    ("Settings and account", "", MenuItem::Settings),
+                    ("Settings and profiles", "", MenuItem::Settings),
+                    ("Profiles on this computer", "", MenuItem::Profiles),
+                    ("Every setting", "about:config", MenuItem::Config),
                     ("Tools for developers", "Ctrl+Shift+I", MenuItem::Tools),
                     ("What this program is", "", MenuItem::About),
                     ("Keyboard shortcuts", "", MenuItem::Help),
@@ -816,6 +1170,16 @@ impl App {
                             MenuItem::Smaller => {
                                 self.active_tab_mut().zoom = (self.active_tab().zoom / 1.1).max(0.6);
                                 self.panel = Panel::None;
+                            }
+                            MenuItem::Restore => {
+                                self.restore_last_session();
+                                self.panel = Panel::None;
+                            }
+                            MenuItem::Downloads => self.panel = Panel::Downloads,
+                            MenuItem::Config => self.panel = Panel::Config,
+                            MenuItem::Profiles => {
+                                self.panel = Panel::Settings;
+                                self.settings_tab = SettingsTab::Account;
                             }
                             MenuItem::PrivateHint | MenuItem::Nothing => {}
                         }
@@ -876,7 +1240,7 @@ impl App {
                 // A row of category buttons, the way a settings window groups
                 // its pages. Only one group is on show at a time.
                 ui.horizontal_wrapped(|ui| {
-                    for tab in [SettingsTab::General, SettingsTab::Search, SettingsTab::Account, SettingsTab::Privacy] {
+                    for tab in SettingsTab::ALL {
                         let on = self.settings_tab == tab;
                         if ui.selectable_label(on, tab.title()).clicked() {
                             self.settings_tab = tab;
@@ -906,30 +1270,163 @@ impl App {
                         ui.checkbox(&mut self.settings_draft.search_in_new_tab, "Search in a new tab");
                     }
                     SettingsTab::Account => {
-                        self.group(ui, "Your account");
+                        self.group(ui, "Profiles on this computer");
                         ui.label(RichText::new(
-                            "Just a name for this profile. It stays on this computer; nothing is sent anywhere.",
+                            "Each profile has its own kept pages, its own visits and its own settings. One is in use at a time.",
+                        ).small().weak());
+                        ui.add_space(4.0);
+
+                        // The list, with a switch on each row that is not in use.
+                        let mut switch_to: Option<usize> = None;
+                        for (i, p) in self.profiles.all().iter().enumerate() {
+                            ui.horizontal(|ui| {
+                                if self.profiles.is_active(i) {
+                                    ui.label(RichText::new("●").small());
+                                    ui.label(RichText::new(&p.name).strong());
+                                } else {
+                                    if ui.small_button("use").clicked() {
+                                        switch_to = Some(i);
+                                    }
+                                    ui.label(&p.name);
+                                }
+                            });
+                            if !p.note.is_empty() {
+                                ui.label(RichText::new(format!("   {}", p.note)).small().weak());
+                            }
+                        }
+                        if let Some(i) = switch_to {
+                            if self.profiles.select(i) {
+                                self.save_profiles();
+                                self.status = format!(
+                                    "{} is now the profile in use. Restart to open its pages.",
+                                    self.profiles.active().name
+                                );
+                            }
+                        }
+
+                        ui.add_space(6.0);
+                        self.group(ui, "Add a profile");
+                        ui.label(RichText::new("Name").small());
+                        ui.add(egui::TextEdit::singleline(&mut self.settings_draft.account_name)
+                            .hint_text("for example: Work")
+                            .desired_width(f32::INFINITY));
+                        if ui.add(egui::Button::new("Add and switch to it").min_size(Vec2::new(ui.available_width(), 24.0))).clicked() {
+                            let name = self.settings_draft.account_name.trim().to_string();
+                            match self.profiles.add(&name, "added just now") {
+                                Ok(_) => {
+                                    self.save_profiles();
+                                    self.settings_draft.account_name.clear();
+                                    self.status = format!("{name} was added and is now in use. Restart to open it.");
+                                }
+                                Err(why) => self.status = why,
+                            }
+                        }
+
+                        if !self.profiles.all().is_empty() && self.profiles.all().len() > 1 {
+                            ui.add_space(4.0);
+                            let others: Vec<(usize, String)> = self
+                                .profiles
+                                .all()
+                                .iter()
+                                .enumerate()
+                                .filter(|(i, _)| !self.profiles.is_active(*i))
+                                .map(|(i, p)| (i, p.name.clone()))
+                                .collect();
+                            for (i, name) in others {
+                                if ui
+                                    .add(egui::Button::new(format!("Remove “{name}”")).min_size(Vec2::new(ui.available_width(), 22.0)))
+                                    .clicked()
+                                {
+                                    match self.profiles.remove(i) {
+                                        Ok(()) => {
+                                            self.save_profiles();
+                                            self.status = format!("{name} was removed.");
+                                        }
+                                        Err(why) => self.status = why,
+                                    }
+                                }
+                            }
+                        }
+
+                        ui.add_space(6.0);
+                        self.group(ui, "Carrying a profile to another computer");
+                        ui.label(RichText::new(
+                            "There is no sign-in and no server. Instead a profile can be packed into one readable text file that you move yourself.",
                         ).small().weak());
                         ui.add_space(3.0);
-                        ui.label(RichText::new("Your name").small());
-                        ui.add(egui::TextEdit::singleline(&mut self.settings_draft.account_name)
-                            .hint_text("for example: Sam")
-                            .desired_width(f32::INFINITY));
-                        let shown = if self.store.settings.account_name.trim().is_empty() {
-                            "no name yet".to_string()
+                        if ui.add(egui::Button::new("Pack this profile into a file").min_size(Vec2::new(ui.available_width(), 24.0))).clicked() {
+                            self.write_carried_profile();
+                        }
+                        ui.label(RichText::new(format!(
+                            "Where it goes: {}",
+                            self.carry_path().map(|p| p.display().to_string()).unwrap_or_else(|| "a private window carries nothing".to_string())
+                        )).small().weak());
+                        ui.add_space(6.0);
+                        self.group(ui, "What an account here does not do");
+                        ui.label(RichText::new(
+                            "It does not sign in anywhere, and nothing is sent over the network. A real account that follows you between computers needs a server, a password form over HTTPS and a record per person; that is a separate service, and this program says so rather than pretending.",
+                        ).small().weak());
+                    }
+                    SettingsTab::Reading => {
+                        self.group(ui, "How a page is set");
+                        ui.label(RichText::new("Text size, in points (10 to 40)").small());
+                        ui.add(egui::TextEdit::singleline(&mut self.settings_draft.text_size).desired_width(90.0));
+                        ui.add_space(3.0);
+                        ui.label(RichText::new("Distance between lines, as a percentage (100 to 250)").small());
+                        ui.add(egui::TextEdit::singleline(&mut self.settings_draft.line_height).desired_width(90.0));
+                        ui.add_space(3.0);
+                        ui.label(RichText::new("Widest the column gets, in points (360 to 2000)").small());
+                        ui.add(egui::TextEdit::singleline(&mut self.settings_draft.max_width).desired_width(90.0));
+                        ui.add_space(4.0);
+                        ui.checkbox(&mut self.settings_draft.justify, "Line up the right edge");
+
+                        // A live sample, so the numbers mean something.
+                        let sample = crate::reader::Reading::from_profile(
+                            self.settings_draft.text_size.trim().parse::<f64>().unwrap_or(16.0),
+                            self.settings_draft.line_height.trim().parse::<i64>().unwrap_or(150),
+                            self.settings_draft.max_width.trim().parse::<f64>().unwrap_or(760.0),
+                            self.settings_draft.justify,
+                        );
+                        ui.add_space(6.0);
+                        self.group(ui, "A sample");
+                        ui.label(
+                            RichText::new("The quick brown fox jumps over the lazy dog, and then walks back to read it again.")
+                                .size(sample.text_size),
+                        );
+                        ui.label(
+                            RichText::new(format!(
+                                "{} pt, lines {} pt apart, column {} pt wide",
+                                sample.text_size,
+                                sample.line_spacing().round(),
+                                sample.max_width.round()
+                            ))
+                            .small()
+                            .weak(),
+                        );
+                    }
+                    SettingsTab::Downloads => {
+                        self.group(ui, "Files brought in");
+                        ui.label(RichText::new(
+                            "A page can offer files; each one is named, put in a folder you choose, and listed here.",
+                        ).small().weak());
+                        ui.add_space(4.0);
+                        if self.downloads.rows().is_empty() {
+                            ui.label("Nothing has been brought in yet.");
                         } else {
-                            self.store.settings.account_name.clone()
-                        };
-                        ui.label(RichText::new(format!("Saved name: {shown}")).small());
-                        if ui.add(egui::Button::new("Save name").min_size(Vec2::new(ui.available_width(), 24.0))).clicked() {
-                            self.store.settings.account_name = self.settings_draft.account_name.trim().to_string();
-                            self.store.save_settings();
-                            self.status = "Your name is saved on this computer.".to_string();
+                            let summary = format!(
+                                "{} in the list, {} still running",
+                                self.downloads.rows().len(),
+                                self.downloads.active_count()
+                            );
+                            ui.label(RichText::new(summary).small());
+                            if ui.add(egui::Button::new("Forget the finished ones").min_size(Vec2::new(ui.available_width(), 24.0))).clicked() {
+                                self.downloads.clear_finished();
+                            }
                         }
                         ui.add_space(6.0);
-                        self.group(ui, "What an account here does and doesn't do");
+                        self.group(ui, "What is never done");
                         ui.label(RichText::new(
-                            "A real account you could sign in to - one that carries your kept pages to another computer - is not built. That needs a server, a password form over HTTPS, and a record per person.",
+                            "A file is never written outside the folder you picked, and a second copy of the same name gets a number instead of replacing the first.",
                         ).small().weak());
                     }
                     SettingsTab::Privacy => {
@@ -947,6 +1444,44 @@ impl App {
                         ui.label(RichText::new(format!("Private window: {}", if self.private { "yes" } else { "no" })).small());
                         ui.label(RichText::new(format!("Pages kept: {}", self.store.bookmarks.len())).small());
                         ui.label(RichText::new("A private window keeps nothing on disk at all.").small().weak());
+                    }
+                    SettingsTab::Advanced => {
+                        self.group(ui, "Every setting, the way about:config shows it");
+                        ui.label(RichText::new(
+                            "Each one has a name, a kind and a value. Nothing here needs changing for ordinary reading.",
+                        ).small().weak());
+                        ui.add_space(4.0);
+                        ui.add(egui::TextEdit::singleline(&mut self.settings_draft.config_search)
+                            .hint_text("filter by name or value")
+                            .desired_width(f32::INFINITY));
+                        ui.add_space(2.0);
+                        ui.checkbox(&mut self.settings_draft.config_only_changed, "Only what I changed");
+                        let rows = crate::about_config::filtered(
+                            &self.store.prefs,
+                            &self.settings_draft.config_search,
+                            self.settings_draft.config_only_changed,
+                        );
+                        ui.label(
+                            RichText::new(crate::about_config::count_line(
+                                &rows,
+                                &self.settings_draft.config_search,
+                                self.store.prefs.changed_count(),
+                            ))
+                            .small()
+                            .weak(),
+                        );
+                        ui.add_space(4.0);
+                        if ui.add(egui::Button::new("Open the full list in a panel").min_size(Vec2::new(ui.available_width(), 24.0))).clicked() {
+                            self.panel = Panel::Config;
+                        }
+                        ui.add_space(6.0);
+                        self.group(ui, "Starting over");
+                        if ui.add(egui::Button::new("Put every setting back to its default").min_size(Vec2::new(ui.available_width(), 24.0))).clicked() {
+                            self.store.prefs.reset_all();
+                            self.store.save_prefs();
+                            self.settings_draft = SettingsDraft::from_store(&self.store);
+                            self.status = "Every setting is back at its default.".to_string();
+                        }
                     }
                 }
 
@@ -969,6 +1504,130 @@ impl App {
             Panel::Tools => {
                 let dark = ui.visuals().dark_mode;
                 devtools::draw(ui, &mut self.dev, &mut self.widths, dark);
+            }
+            Panel::Config => {
+                // The full list, filterable, with the value of each. A change is
+                // written straight away, because a person looking at this page
+                // means it.
+                ui.horizontal(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut self.settings_draft.config_search)
+                        .hint_text("filter")
+                        .desired_width(160.0));
+                    ui.checkbox(&mut self.settings_draft.config_only_changed, "changed only");
+                });
+                let rows = crate::about_config::filtered(
+                    &self.store.prefs,
+                    &self.settings_draft.config_search,
+                    self.settings_draft.config_only_changed,
+                );
+                ui.label(
+                    RichText::new(crate::about_config::count_line(
+                        &rows,
+                        &self.settings_draft.config_search,
+                        self.store.prefs.changed_count(),
+                    ))
+                    .small()
+                    .weak(),
+                );
+                ui.add_space(2.0);
+                ui.separator();
+
+                let mut change: Option<(String, String)> = None;
+                let mut back: Option<String> = None;
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                    for row in &rows {
+                        let name = row.name.clone();
+                        let mut shown = row.value.clone();
+                        ui.horizontal(|ui| {
+                            let marker = if row.changed { "●" } else { " " };
+                            ui.label(RichText::new(marker).small().weak());
+                            if ui
+                                .add(egui::Label::new(RichText::new(name.clone()).small())
+                                    .sense(Sense::click()))
+                                .on_hover_text(describe_kind(row.kind, &name))
+                                .double_clicked()
+                            {
+                                back = Some(name.clone());
+                            }
+                            let width = (ui.available_width() - 8.0).max(80.0);
+                            if ui
+                                .add_sized(
+                                    Vec2::new(width, 18.0),
+                                    egui::TextEdit::singleline(&mut shown).font(FontId::monospace(11.0)),
+                                )
+                                .lost_focus()
+                                && shown != row.value
+                            {
+                                change = Some((name.clone(), shown.clone()));
+                            }
+                        });
+                    }
+                });
+
+                if let Some((name, text)) = change {
+                    if let Some(kind) = self.store.prefs.kind_of(&name) {
+                        match crate::about_config::value_from_text(kind, &text) {
+                            Some(value) => {
+                                if self.store.prefs.set(&name, value.clone()) {
+                                    self.store.save_prefs();
+                                    self.status = format!("{name} is now {}.", value.display());
+                                } else {
+                                    self.status = format!("{name} would not take that value.");
+                                }
+                            }
+                            None => {
+                                self.status = format!("{name} needs {}", match kind {
+                                    crate::prefs::Kind::Switch => "true or false",
+                                    crate::prefs::Kind::Number => "a whole number",
+                                    crate::prefs::Kind::Text => "some text",
+                                });
+                            }
+                        }
+                        self.settings_draft = SettingsDraft::from_store(&self.store);
+                    }
+                }
+                if let Some(name) = back {
+                    self.store.prefs.reset(&name);
+                    self.store.save_prefs();
+                    self.settings_draft = SettingsDraft::from_store(&self.store);
+                    self.status = format!("{name} is back at its default.");
+                }
+            }
+            Panel::Downloads => {
+                let rows: Vec<_> = self.downloads.rows().iter().cloned().collect();
+                if rows.is_empty() {
+                    ui.label("Nothing has been brought in yet.");
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(
+                        "When a page offers a file, it appears here with how far along it is.",
+                    ).small().weak());
+                } else {
+                    let mut cancel: Option<usize> = None;
+                    for (i, d) in rows.iter().enumerate() {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(d.state.word()).small().weak());
+                            ui.label(RichText::new(d.file_name.clone()).small());
+                        });
+                        ui.label(RichText::new(d.size_line()).small().weak());
+                        if !d.state.is_finished() {
+                            let bar = d.progress();
+                            ui.add(egui::ProgressBar::new(bar).desired_width(ui.available_width()));
+                            if ui.button("Stop").clicked() {
+                                cancel = Some(i);
+                            }
+                        } else if !d.reason.is_empty() {
+                            ui.label(RichText::new(d.reason.clone()).small().weak());
+                        }
+                        ui.add_space(3.0);
+                    }
+                    if let Some(i) = cancel {
+                        self.downloads.cancel(i);
+                    }
+                    ui.add_space(4.0);
+                    if ui.button("Forget the finished ones").clicked() {
+                        self.downloads.clear_finished();
+                    }
+                }
             }
             Panel::Links => {
                 let links = self.active_tab().doc.links();
@@ -1119,6 +1778,14 @@ pub fn percent_encode(text: &str) -> String {
 }
 
 impl eframe::App for App {
+    /// The window is closing: write what was open so the next start can offer
+    /// it. A private window writes nothing, which `save_session` enforces.
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.save_session();
+        self.save_profiles();
+        self.store.save_prefs();
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.collect_results();
         self.handle_shortcuts(ctx);
@@ -1136,6 +1803,7 @@ impl eframe::App for App {
                     .inner_margin(egui::Margin::symmetric(8, 6)),
             )
             .show(ctx, |ui| {
+                self.restore_prompt(ui);
                 self.tab_strip(ui);
                 ui.add_space(4.0);
                 self.toolbar(ui);

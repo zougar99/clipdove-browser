@@ -1,6 +1,7 @@
 //! Places kept between runs: history, bookmarks and settings. They live in
 //! the program's own data folder, and a private window never writes them.
 
+use crate::prefs::{self, Prefs};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -52,7 +53,18 @@ pub struct Store {
     pub history: Vec<HistoryRow>,
     pub bookmarks: Vec<Bookmark>,
     pub settings: Settings,
+    /// The advanced settings, in the shape a browser keeps them. Written next
+    /// to the rest of the profile and read back on the next run.
+    pub prefs: Prefs,
     dir: Option<PathBuf>,
+}
+
+impl Store {
+    /// The folder this profile lives in, when it keeps one. A private window
+    /// has none, which is how it writes nothing.
+    pub fn folder(&self) -> Option<&Path> {
+        self.dir.as_deref()
+    }
 }
 
 fn now_secs() -> u64 {
@@ -65,11 +77,15 @@ fn now_secs() -> u64 {
 impl Store {
     pub fn load(dir: Option<PathBuf>) -> Store {
         let mut store = Store { dir, ..Default::default() };
+        store.prefs = prefs::shipped();
         if let Some(dir) = store.dir.clone() {
             std::fs::create_dir_all(&dir).ok();
             store.history = read_history(&dir.join("history.tsv"));
             store.bookmarks = read_bookmarks(&dir.join("bookmarks.tsv"));
             store.settings = read_settings(&dir.join("settings.tsv"));
+            if let Ok(text) = std::fs::read_to_string(dir.join("prefs.tsv")) {
+                store.prefs.load_text(&text);
+            }
         }
         if store.bookmarks.is_empty() {
             store.bookmarks = default_bookmarks();
@@ -79,9 +95,11 @@ impl Store {
 
     /// Record a visit. Private visits stay in this run's list only.
     pub fn add_visit(&mut self, url: &str, title: &str, private: bool) {
+        // The program's own pages are not places you visited. The old code
+        // said this in a comment and then recorded them anyway, because the
+        // branch was empty; now it actually returns.
         if url.starts_with("bwc://") && !url.contains("reader") {
-            // Keep the built-in pages out of the history, as a browser does
-            // with its own internal pages.
+            return;
         }
         self.history.insert(
             0,
@@ -127,6 +145,13 @@ impl Store {
     pub fn remove_bookmark(&mut self, url: &str) {
         self.bookmarks.retain(|b| b.url != url);
         self.save_bookmarks();
+    }
+
+    /// Write the advanced settings. A private window has no folder, so this
+    /// does nothing at all for it.
+    pub fn save_prefs(&self) {
+        let Some(dir) = &self.dir else { return };
+        let _ = std::fs::write(dir.join("prefs.tsv"), self.prefs.to_text());
     }
 
     pub fn save_settings(&self) {

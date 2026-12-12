@@ -183,6 +183,31 @@ pub struct Loaded {
     pub took_ms: u128,
 }
 
+/// Whether this address may reach the machine and the network it runs on.
+///
+/// A page never gets to: the only way in is a person typing the address. This
+/// is the decision the app makes before asking the loader for anything, and it
+/// is passed down rather than guessed at lower layers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// A public site: anything that resolves inside is refused.
+    Public,
+    /// A machine the person named themselves.
+    Local,
+}
+
+impl Reach {
+    /// Decide from what was typed: `true` when the address is plainly this
+    /// machine or this network, which is the only case a person means it.
+    pub fn from_typed_address(url: &str) -> Reach {
+        if crate::safety::is_local(url) {
+            Reach::Local
+        } else {
+            Reach::Public
+        }
+    }
+}
+
 impl Loader {
     pub fn new() -> Loader {
         let (tx, rx) = channel();
@@ -191,11 +216,23 @@ impl Loader {
 
     /// Ask for one address. The work happens on its own thread so the window
     /// keeps drawing; the answer is collected by `drain`.
-    pub fn request(&self, tab_id: u64, request_id: u64, url: String) {
+    ///
+    /// The timeout and the redirect limit come from the person's settings, so
+    /// changing them in the settings page changes what actually happens.
+    pub fn request(
+        &self,
+        tab_id: u64,
+        request_id: u64,
+        url: String,
+        reach: Reach,
+        timeout_secs: u64,
+        redirects_allowed: usize,
+    ) {
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let started = std::time::Instant::now();
-            let outcome = net::fetch(&url, 20);
+            let outcome =
+                net::fetch_limited(&url, timeout_secs, reach == Reach::Local, redirects_allowed);
             let took_ms = started.elapsed().as_millis();
             let _ = tx.send(Loaded { tab_id, request_id, url, outcome, took_ms });
         });
