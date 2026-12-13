@@ -197,6 +197,34 @@ files landed rather than what they said.
    live in `pref/firefox-branding.js`, which the branding hook packs every
    time, and `check-branding.py` fails if a default goes missing.
 
+## Verified against Mozilla's real tree
+
+The install step used to be checked only against a fake directory that we wrote
+ourselves — which proves the script does what the script says, not that what it
+says matches Mozilla. It has now been run against a real checkout of
+`mozilla-firefox/firefox` obtained with
+
+```sh
+git clone --filter=blob:none --no-checkout --depth 1 \
+    https://github.com/mozilla-firefox/firefox.git
+git checkout HEAD -- browser/confvars.sh browser/moz.build \
+    browser/branding/branding-common.mozbuild browser/branding/unofficial moz.configure
+```
+
+Three things were confirmed on that tree, not argued about:
+
+1. `browser/branding/wer/../branding-common.mozbuild` resolves to a file that
+   Mozilla actually ships. The `include()` in our `moz.build` therefore works.
+2. `browser/branding/wer/` sits as a sibling of `unofficial/`, which is exactly
+   where Mozilla keeps its own branding variants.
+3. `browser/moz.build` carries `with Files("branding/**")` and
+   `DIRS += [... "branding" ...]`, so a new folder under `browser/branding/` is
+   inside the build's declared scope rather than beside it.
+
+What still has not run is `./mach build` itself. `mach` needs the vendored
+Python environment, and the build needs a C++ and Rust toolchain and several
+hours. Neither exists in the sandbox this was written in.
+
 ## Honest limits
 
 - This folder holds the *fork layer*: everything that makes a Gecko build into
