@@ -13,7 +13,7 @@ Nothing in this file is a measurement that was not run.
 The workflow was pushed at 03:05 UTC on 2026-12-13 and **it ran**. This is no
 longer a design document about something untested — it is a record of a failure.
 
-**Four runs, four failures.** Verified through the GitHub API, not from memory:
+**Six runs, six failures.** Verified through the GitHub API, not from memory:
 
 | run | event | commit | conclusion |
 | --- | --- | --- | --- |
@@ -21,6 +21,12 @@ longer a design document about something untested — it is a record of a failur
 | 49059681447 | pull_request | `09d2cfa` | failure |
 | 49059858969 | push | `f87abf6` | failure |
 | 49059863487 | pull_request | `f87abf6` | failure |
+| 49060019157 | push | `6a76e49` | failure |
+| 49060022401 | pull_request | `6a76e49` | failure |
+
+The last two were triggered by the commit that recorded this very failure, and
+they failed the same way — which is the correct outcome, not a surprise. Editing
+a comment about the lockfile does not change the lockfile.
 
 Workflow `CI` (id 451819917), `state: active`, path `.github/workflows/ci.yml`.
 So GitHub **does** execute this file — the "unknown — no run exists" row in the
@@ -83,7 +89,7 @@ Two failures look similar and prove opposite things.
 | --- | --- | --- |
 | What happened | cargo started (it prints its version) but could not complete resolution: no usable `rustc`, no registry index | cargo reached the comparison and **refused** `Cargo.lock` because it does not match `Cargo.toml` |
 | What it proves | nothing about the lockfile | the lockfile is stale |
-| Seen here? | **yes, every time** | **never** |
+| Seen here? | **yes** — in the resolution attempts that needed a usable `rustc` or a registry index; **not** in every Cargo command (`--version` and `--no-deps` succeeded) | **never** |
 
 Everything below is the first column. Nothing here is evidence for the second.
 
@@ -299,10 +305,13 @@ Worth stating plainly because it keeps getting close to being conflated:
 | **a run on `ubuntu-latest` passes** | **the build works on Linux** |
 | **a run on `windows-latest` passes** | **the build works on Windows** |
 
-None of the first two implies the third or fourth. Every statement made about
-`ci.yml` so far is in the top two rows only, and every row below them is empty.
-That was the state before 2026-12-13 03:05 UTC. It is no longer true: four runs
-exist and all four failed, at the `Metadata` step. See the first section.
+None of the first two implies the third or fourth.
+
+This table used to end with "every row below them is empty". That was true
+before 2026-12-13 03:05 UTC. It is no longer: six runs now exist, and all six
+failed at the `Metadata` step. The bottom two rows are still empty — nothing has
+passed on either platform — but they are now empty for an observed reason
+rather than an untested one. See the first section.
 
 ## The procedure, for finding out what Cargo wants changed
 
@@ -399,7 +408,10 @@ git diff -- Cargo.lock
    Cargo emitted);
 4. the `metadata` **exit code**;
 5. on Windows only, `$PSVersionTable.PSVersion` — context, not evidence: it
-   tells the reader how `metadata.json` was encoded.
+   helps identify which native-output redirection behaviour applies. It does
+   **not** by itself establish the exact encoding of `metadata.json`: session
+   settings such as `$PSDefaultParameterValues['Out-File:Encoding']` also
+   matter, and the version alone does not reveal them.
 
 The JSON itself does not need to be sent anywhere. Its exit code and its error
 text are the evidence; the graph behind it is not in dispute. Keep
@@ -518,7 +530,7 @@ this document records it. What follows in the middle of the document (the
 | the workflow runs metadata before check, in both build jobs | verified by reading `ci.yml` |
 | the workflow's YAML syntax is valid | verified by `js-yaml` |
 | job and step order matches the design | verified by reading the file |
-| GitHub Actions accepts and executes the workflow | **verified — 4 runs, workflow id 451819917, active** |
+| GitHub Actions accepts and executes the workflow | **verified — 6 runs, workflow id 451819917, active** |
 | `--locked` refuses because `Cargo.lock` needs an update | **verified — exit 101 (Linux) / 1 (Windows) at Metadata** |
 | the rename is the change Cargo wanted | **unknown — the message does not name it** |
 | the workflow passes on Linux | **no — fails at Metadata, nothing compiled** |
