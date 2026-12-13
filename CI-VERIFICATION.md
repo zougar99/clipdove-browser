@@ -34,17 +34,38 @@ What is stable is the finding, so it is recorded per commit:
 **Every run failed at the same step, with the same behaviour.** The table above
 is a fixed measurement, taken commit by commit; it is not a live count. The
 `d768ecc` row was added after `2026-12-13T03:12Z`, when the first four rows were
-measured — the scope is stated so the table is not read as "as of right now".
+measured. Rows for commits after `d768ecc` are **not** in this table by design —
+each one would need the same edit, and the finding would not change. The table
+is a record of what was observed, not a claim to be current.
 
-**None of those commits changed `Cargo.lock`.** That is the precise claim, and it
-is narrower than "they only edited the document": `6a76e49` changed the
-verification document **and** comments inside `ci.yml`; the rest changed the
-document only. Neither the lockfile nor the `Metadata` command changed in any of
-them, and the runs failed identically.
+**What each of those commits touched, precisely:**
 
-That distinction matters for reading the red CI status: it is not a signal that
-something got worse between commits. It is the same one signal repeating, and
-the only way to change it is to change `Cargo.lock` — not prose about it.
+- `09d2cfa` — the workflow **and** the verification document. This is the commit
+  that introduced the `Metadata` step and the
+  `cargo metadata --format-version 1 --locked` command.
+- `6a76e49` — the verification document and **comments** inside `ci.yml`. The
+  commentary changed; no cargo command changed.
+- `f87abf6`, `1fd00fd`, `d768ecc` — the verification document only.
+
+**No commit in this list changed `Cargo.lock`.** That is the claim, and it is
+the one that explains the identical failures. Note the scope carefully: the
+`Metadata` command was *introduced* in `09d2cfa` and stayed unchanged in every
+commit after it — "unchanged in these commits" is not "never changed".
+
+The distinction matters for reading the red CI status: it is not a signal that
+something got worse between commits. It is the same one signal repeating.
+
+**What would fix it is not known yet.** The discrepancy has to be resolved
+between `Cargo.lock` and the inputs that determine dependency resolution —
+updating the lockfile is *one* possible fix, and adjusting `Cargo.toml` or cargo
+configuration so the existing lockfile matches is another. Until the
+`cargo metadata` output without `--locked` is read, the required change is
+**unknown**, and this document does not name a fix.
+
+One more thing the repeating failure does **not** establish: that the rest of
+the code is sound. Nothing has compiled and no test has run, so the red status
+is not evidence of a regression, and the identical failures are not evidence of
+correctness either.
 
 Workflow `CI` (id 451819917), `state: active`, path `.github/workflows/ci.yml`.
 So GitHub **does** execute this file — the "unknown — no run exists" row in the
@@ -271,9 +292,11 @@ Level 1 says a build tool will be *wanted*. It does not say the tool is *there*,
 and it does not say the build *works*. Do not collapse these.
 
 **So the honest statement is:** the dependency chain is verified, the absence of
-`cmake` from `ci.yml` is verified, and the consequence is not. If the first CI
-run fails inside `aws-lc-sys` with a cmake error, this is why, and the fix is
-one line in "System dependencies" — not a reason to change anything else.
+`cmake` from `ci.yml` is verified, and the consequence is not. If a run fails
+inside `aws-lc-sys` with a cmake error, the addition of `cmake` to "System
+dependencies" is the first thing to try — and it is still only a proposal until
+a re-run goes green, as the next section says. Note also that CI has never
+reached `aws-lc-sys` at all: it stops at `Metadata`, far earlier.
 
 ## Watchpoint: do not add `cmake` until the log says so
 
