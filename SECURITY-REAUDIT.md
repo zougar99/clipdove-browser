@@ -3,6 +3,14 @@
 **Date:** 2026-12-12 · **Branch:** `arena/274db89f-clipdove-browser` · **Commit:** `be5fb99`
 **Mode:** read-only. No file changed, nothing committed.
 
+> **Note on the commit reference.** This audit was written against `be5fb99`.
+> It was then checked against `d8a2abc` and `a1469f5` with
+> `git diff --stat be5fb99 <rev> -- src/`, which is **empty for both**: the Rust
+> tree is byte-identical across all three, because those two commits add
+> documents only. Every finding below therefore still holds at `HEAD`. If the
+> diff is ever not empty, this note is stale and the audit must be re-run —
+> which is why the command is written down rather than the conclusion.
+
 The 15-feature specification arrived with a §6 table of seven pre-existing
 defects, four of which were not in `AUDIT.md`. This file checks each one against
 the source rather than adopting the table.
@@ -94,9 +102,14 @@ That file is a complete session-hijack set for every site the person is logged
 into. Two aggravating factors, both confirmed:
 
 1. **No file permissions are set anywhere in the project.**
-   `grep set_permissions|0o600|0o700` across `src/` → **0 hits**. The files land
-   at the process umask, typically `0644`, i.e. readable by every other user on
-   the machine.
+   `grep set_permissions|0o600|0o700` across `src/` → **0 hits**. On Unix,
+   `File::create` uses `0666 & !umask`, so the effective mode is whatever the
+   user's shell chose — `0644` under the common `umask 022`, `0600` under
+   `umask 077`. **The defect is not one particular mode; it is that the
+   confidentiality of a cookie jar depends on a shell setting the project never
+   inspects.** On Windows there are no mode bits at all and ACL inheritance
+   applies, so a Unix-only fix would be a silent no-op there. See
+   `S01-REVISION.md` §5 for the per-platform requirement.
 2. **The vault next door does the opposite.** `vault.rs:12–15` says plainly "What
    it is not: an encrypted vault", throws the password away and stores only a
    fingerprint. Passwords are treated more carefully than session cookies —
