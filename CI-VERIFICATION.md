@@ -13,31 +13,38 @@ Nothing in this file is a measurement that was not run.
 The workflow was pushed at 03:05 UTC on 2026-12-13 and **it ran**. This is no
 longer a design document about something untested — it is a record of a failure.
 
-**Every commit that touched this branch ran the workflow, twice, and failed
-twice.**
+**Every commit pushed to this branch ran the workflow, twice, and failed twice.**
 
 The run count is deliberately not the headline, because it is a moving target:
 **each new commit to this branch starts two more runs.** By the time you read
 this, the number is already old. A document that tracks it would be chasing its
-own tail, and each of these commits would make it wrong again.
+own tail, and each of these commits would make it wrong again — the commit that
+edited this very paragraph did exactly that.
 
 What is stable is the finding, so it is recorded per commit:
 
-| commit | push run | pull_request run | result |
-| --- | --- | --- | --- |
-| `09d2cfa` | 49059681123 | 49059681447 | failure |
-| `f87abf6` | 49059858969 | 49059863487 | failure |
-| `6a76e49` | 49060019157 | 49060022401 | failure |
-| `1fd00fd` | 49060223588 | 49060227369 | failure |
+| commit | what it changed | push run | pull_request run | result |
+| --- | --- | --- | --- | --- |
+| `09d2cfa` | workflow + document | 49059681123 | 49059681447 | failure |
+| `f87abf6` | document | 49059858969 | 49059863487 | failure |
+| `6a76e49` | document **and** `ci.yml` comments | 49060019157 | 49060022401 | failure |
+| `1fd00fd` | document | 49060223588 | 49060227369 | failure |
+| `d768ecc` | document | 49060781076 | 49060785185 | failure |
 
-**All eight failed at the same step, with the same behaviour.** Measured `2026-12-13T03:12Z`;
-`total_count` was 8 at that moment, two per commit, and it will be higher later.
+**Every run failed at the same step, with the same behaviour.** The table above
+is a fixed measurement, taken commit by commit; it is not a live count. The
+`d768ecc` row was added after `2026-12-13T03:12Z`, when the first four rows were
+measured — the scope is stated so the table is not read as "as of right now".
 
-Two of those commits (`6a76e49`, `1fd00fd`) did nothing but edit this document.
-They failed identically, which is the correct outcome and not a surprise:
-editing prose about the lockfile does not change the lockfile. It also means the
-red CI status is not a signal that anything got worse — it is the same one signal
-repeating.
+**None of those commits changed `Cargo.lock`.** That is the precise claim, and it
+is narrower than "they only edited the document": `6a76e49` changed the
+verification document **and** comments inside `ci.yml`; the rest changed the
+document only. Neither the lockfile nor the `Metadata` command changed in any of
+them, and the runs failed identically.
+
+That distinction matters for reading the red CI status: it is not a signal that
+something got worse between commits. It is the same one signal repeating, and
+the only way to change it is to change `Cargo.lock` — not prose about it.
 
 Workflow `CI` (id 451819917), `state: active`, path `.github/workflows/ci.yml`.
 So GitHub **does** execute this file — the "unknown — no run exists" row in the
