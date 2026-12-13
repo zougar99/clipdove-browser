@@ -13,7 +13,13 @@ Nothing in this file is a measurement that was not run.
 The workflow was pushed at 03:05 UTC on 2026-12-13 and **it ran**. This is no
 longer a design document about something untested — it is a record of a failure.
 
-**Every commit pushed to this branch ran the workflow, twice, and failed twice.**
+**Every commit in the measured range from `09d2cfa` through `d768ecc` triggered
+one push run and one pull_request run, and both runs failed at `Metadata`.**
+
+The range is part of the claim, not a detail: the workflow did not exist before
+`09d2cfa`, so this says nothing about earlier commits, and nothing about future
+ones. A commit after `d768ecc` is outside the measured range even if it failed
+the same way.
 
 The run count is deliberately not the headline, because it is a moving target:
 **each new commit to this branch starts two more runs.** By the time you read
