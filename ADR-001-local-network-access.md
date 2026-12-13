@@ -1,6 +1,6 @@
 # ADR-001: Local network access and the trust boundary
 
-**Status:** Proposed, revised · **Date:** 2026-12-13 · **Inspection snapshot:** `2b0fd65`
+**Status:** Accepted (decisions settled, see 5.1) · **Date:** 2026-12-13 · **Inspection snapshot:** `2b0fd65`
 **Supersedes:** nothing · **Blocks:** any patch touching `Reach`, `allow_local`,
 `blocked_number`, or the fetch gates.
 
@@ -118,15 +118,16 @@ be made where the request is created, by a value that records *who asked*.
 
 ### 2.1 The policy table
 
-This is a **proposal**, not a description of current behaviour.
+This table is the **decided policy** (5.1). It is not a description of current
+behaviour — current behaviour is section 1, and it differs.
 
 | `RequestInitiator` | local network access |
 | --- | --- |
-| `UserNavigation` | allowed under an explicit policy — see 2.1.1 |
+| `UserNavigation` | **ask, then allow** — a confirmation, bound to that one destination and consumed by that one request (5.1.1) |
 | `PageNavigation` | **deny** |
 | `FormSubmission` | **deny** |
 | `Redirect` | **re-evaluate**, never inherit. A redirect from a permitted request is a new request by a page, so it is `PageNavigation` for this purpose |
-| `UserDownload` | allowed under its own policy, separate from navigation |
+| `UserDownload` | **ask, same model** — its own confirmation, separate from navigation (5.1.4) |
 | `PageDownload` | **deny** |
 
 ### 2.1.1 What `UserNavigation` and `UserDownload` actually mean
@@ -139,23 +140,21 @@ confirmed by Enter. Nothing else. A click on a link is `PageNavigation` even
 though a person performed it — the *destination* was chosen by the page, and the
 destination is what this policy is about.
 
-**Does `UserNavigation` grant local access directly?** This ADR does **not**
-answer that, and it should not be guessed at while coding:
+**Does `UserNavigation` grant local access directly?** **No — decided, see
+5.1.1.** Typing an address is an act of navigation, not an authorisation, and
+this ADR does not repeat one level up the mistake it is fixing one level down.
 
-- **Option A — typed means permitted.** A typed `http://192.168.1.1/` loads. It
-  is how a person configures their router. The risk is that a social-engineering
-  path ("click this, or paste this into your address bar") becomes a local-access
-  grant.
+For the record, the alternative was considered and rejected:
+
+- **Option A — typed means permitted.** A typed `http://192.168.1.1/` loads
+  immediately. Convenient, and it is how a person configures a router. Rejected
+  because it turns a social-engineering path ("paste this into your address
+  bar") into a local-access grant.
 - **Option B — typed means asked, not granted.** A typed private address
-  produces an explicit confirmation ("this is on your local network — open it?")
-  and only the confirmation permits the request. The risk is friction on a
-  legitimate, common action, and a dialog people learn to dismiss.
-
-The recommendation here is **Option B**, because the whole flaw in this ADR is
-that an act of navigation was silently upgraded to an authorisation. Option A
-does the same thing one level higher. But this is a product decision, not a
-security one, and it must be recorded as decided, not left to whoever writes the
-first patch.
+  produces an explicit confirmation, and only that confirmation permits the
+  request. **Adopted.** The cost is friction on a legitimate action, and a
+  dialog people may learn to dismiss — which is a real cost, and it is why the
+  confirmation's wording is still open in section 6.
 
 **`UserDownload`** is narrower than `UserNavigation`: only a download whose URL
 came from the address bar. A download triggered by a page is `PageDownload` and
@@ -312,24 +311,84 @@ acceptance tests rather than descriptions.
 - **Anything about `Cargo.lock` or CI.** Separate problem, see
   `CI-VERIFICATION.md`.
 
-## 5.1 Decisions still required before code
+## 5.1 Decisions: settled
 
-This ADR settles the shape. Three things are deliberately left open, and each
-one changes the patch:
+These are no longer open. Each was a choice that changes the patch, and each is
+now recorded so the first patch does not silently make it.
 
-1. **`UserNavigation` — Option A or Option B** (section 2.1.1). Typed means
-   permitted, or typed means asked? Recommended: **B**.
-2. **Where the refusal lives** — section 6. Origin decides *whether*, gate
-   decides *which addresses*. Needs to be confirmed, not assumed.
-3. **What happens to an already-open tab** when the policy changes mid-session.
-   Not addressed here, and it must be, or the first patch will silently choose.
+| # | decision | choice |
+| --- | --- | --- |
+| 1 | `UserNavigation` — grant or ask? | **B — ask, don't grant** |
+| 2 | where the refusal lives | **split: initiator decides *whether*, the gate decides *which addresses*** |
+| 3 | an already-open tab when the policy changes | **re-evaluate every new request; revoke in-flight local requests; do not close tabs** |
+| 4 | how long an approval lasts | **one request only** — no persistence in the first version |
 
-## 6. Open question that must be answered before coding
+### 5.1.1 Decision 1 — `UserNavigation` is ask, not grant
 
-**Does the refusal belong at the gate or at the origin?** This ADR puts it at
-the origin, because a boolean cannot carry provenance. But the gate is where
-the resolved address is known, and IPv4-mapped unwrapping has to happen there.
-The clean split is: **origin decides *whether* local access is permitted at all;
-the gate decides *which* addresses are local, for both families, in one place.**
-That split needs to be agreed before anyone writes it, because the two
-alternatives produce very different patches.
+- A public address proceeds normally. No change.
+- A **local or private** address typed into the address bar produces an explicit
+  confirmation, and only that confirmation permits the request.
+- The confirmation is **bound to that destination**. It is not a general
+  permission for that site, that origin, or local access in general.
+- A link, a form, or a redirect may **not** consume that confirmation. An
+  approval given for a navigation cannot be reused by anything the page asks
+  for afterwards.
+
+### 5.1.2 Decision 2 — split the two questions
+
+- **`RequestInitiator` decides *whether* local access may be requested at all.**
+  It has no access to the URL for this purpose.
+- **The network gate decides *whether the destination is local***, for IPv4 and
+  IPv6 and IPv4-mapped IPv6, and applies the decision **before connecting**.
+- There is **one gate**. `net.rs:218` and `fetcher.rs:271` are two
+  implementations today and must become one call. Two implementations are how
+  the same gap appeared twice.
+
+Stated as one line: **the initiator answers "may you ask?"; the gate answers
+"is this address local?"** Neither alone is a decision, and neither may be
+bypassed by the other.
+
+### 5.1.3 Decision 3 — policy changes and open tabs
+
+- An open tab **stays open**. Nothing is closed, and no data is cleared, without
+  an explicit request from the person.
+- Every **new** request — navigation, form, redirect hop — is evaluated against
+  the **current** policy.
+- A request **already in flight** toward a local address is **cancelled** if the
+  permission is withdrawn. It is not allowed to finish on an old approval.
+- An approval obtained under an old policy is **never** reused after the policy
+  changes. It is not cached, inherited, or consulted.
+
+### 5.1.4 Decision 4 — approval lives for one request
+
+The confirmation in decision 1 is consumed by exactly the request it was given
+for.
+
+**What is deliberately not built in the first version:**
+
+- no per-site allowlist,
+- no "always allow this host" checkbox,
+- no remembered decision across sessions,
+- no permission stored per tab.
+
+Each of those turns a confirmation into a standing grant, and a standing grant
+is the thing this ADR exists to prevent. If a per-host allowlist is wanted
+later, it needs its own ADR, its own storage design, and its own review — not a
+checkbox added while fixing a trust boundary.
+
+This also means the first version cannot be made more convenient by widening the
+approval. Convenience is the pressure that produces standing grants.
+
+## 6. What is still genuinely open
+
+Two things, both smaller than the decisions above, neither blocking:
+
+1. **The confirmation's wording and placement.** Required content: the literal
+   address, that it is on the local network, and that it will be opened once.
+   A dialog people dismiss without reading is a permission model in name only.
+2. **Whether `PageDownload` should ever be permitted** to a public address that
+   redirects inward — the redirect rule already covers it, but a download
+   following redirects is a path worth naming explicitly when the code exists.
+
+Neither changes the architecture. Both should be settled while writing the
+patch, not before it.
