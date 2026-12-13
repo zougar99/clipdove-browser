@@ -1,6 +1,8 @@
 # Three findings, checked against the source
 
-**Date:** 2026-12-13 · **HEAD:** `f6107fd` · No patch written. This is inspection only.
+**Date:** 2026-12-13 · **Inspection performed at:** `f6107fd` · No patch written. This
+is inspection only. (The commit that adds this file is later; the snapshot
+inspected is this one, stated so the two are not confused.)
 
 Each finding is classified as **Confirmed**, **Needs verification**, or **Not a
 vulnerability**, with the lines that decide it.
@@ -155,6 +157,92 @@ comes from reading the chain rather than the single function. It also explains
 why the `safety.rs` test passes while the gate is unprotected: the test asserts
 `is_local` is true, and `is_local` being true is precisely what turns the gate
 off.
+
+## F-01 escalation — a form action is treated as if the person typed it
+
+The addendum above ends at `page.rs`. Following it one level further shows the
+trust boundary itself is broken, not just the IPv6 branch.
+
+**The design intent is written in the code**, `app.rs:653-654`:
+
+```rust
+// Whether this address may reach the machine it runs on. Only an
+// address the person typed can; a link followed from a page cannot.
+let reach = page::Reach::from_typed_address(&url);
+```
+
+**Two callers pass through that same function** — `grep -rn from_typed_address`:
+
+| line | what the address is |
+| --- | --- |
+| `app.rs:655` | an address the person typed or a link they clicked |
+| `app.rs:3511` | **`send_to()`, where the address is a form's `action`** |
+
+`send_to` is called from `app.rs:3377`, inside the render path, when a form is
+submitted:
+
+```rust
+if let Some((action, method)) = send_form {
+    let a = self.active;
+    self.send_to(a, action, method);
+}
+```
+
+`action` comes from the parsed document — **chosen by the page, not by the
+person.** It is then handed to `Reach::from_typed_address`, a function whose
+whole contract is "decide from what was typed".
+
+### The full chain, all of it verified by reading
+
+1. A page contains `<form action="http://127.0.0.1:8080/admin">`.
+2. The person presses submit. That is a user gesture, but the *destination* is
+   the page's choice.
+3. `app.rs:3511` → `from_typed_address("http://127.0.0.1:8080/admin")`.
+4. `safety.rs:155` → `Ipv4(127,0,0,1).is_private()` → `true`.
+5. `Reach::Local`, and at `app.rs:3541` that is passed as `reach`.
+6. `page.rs` maps `Reach::Local` to `allow_local: true`.
+7. `net.rs:217` — `if !allow_local { ... }` — **the entire local-address gate is
+   skipped**, and the request goes out to loopback.
+
+Nothing else on this path checks the destination: `blocked_request` at
+`app.rs:1389` is a **tracker** check, it matches hostnames against a blocklist,
+and it returns `None` for an empty site — it is not a local-address check and
+does not duplicate the gate.
+
+**This is a design flaw, not a wrong comment.** The comment states the correct
+rule; the form path violates it. IPv4 loopback is reachable this way; the IPv6
+half of F-01 is an additional gap on top of the same broken boundary.
+
+### The correction to my own earlier reasoning
+
+I offered a Python `getaddrinfo` measurement as evidence that IPv6 is
+unreachable in practice. **That was the wrong kind of evidence**, and it must
+not be relied on:
+
+- Python's `socket.getaddrinfo` is not Rust's `ToSocketAddrs`.
+- Rust can parse `[::1]:80` directly as a `SocketAddr` without any DNS path,
+  which would bypass the resolution failure I measured entirely.
+- A measurement of a different language's resolver says nothing about this
+  program's behaviour.
+
+So the earlier "what stops it today is getaddrinfo" is **downgraded to
+unverified**. It may be true; it is not established, and it should never have
+been written as a mitigation.
+
+What stands is the reading of the code: the gate discards every IPv6 address,
+by two independent copies, and the trust boundary is broken on the form path.
+
+## Classification
+
+| finding | verdict | what would upgrade it |
+| --- | --- | --- |
+| F-01 IPv6 in both gates | **Confirmed design flaw** — two copies of the check discard every IPv6 address | a Rust test driving `fetch_once`, not `is_local` |
+| F-01 form action treated as typed | **Confirmed design flaw** — `send_to` calls `from_typed_address` on a page-chosen address | a test where a foreign page submits to `127.0.0.1` and asserts refusal |
+| F-02 `keepalive.rs` unlinked | **Confirmed build omission** — 10 tests outside compilation | none needed; `grep` settles it |
+| F-03 the 342 figure | **Confirmed reporting issue** — declarations, not passing tests | a real `cargo test` run |
+
+F-03 is a measurement correction, not a vulnerability. F-02 wastes tests, it does
+not expose anything.
 
 ## What this inspection does not establish
 
