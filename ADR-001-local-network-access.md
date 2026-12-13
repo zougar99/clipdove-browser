@@ -1,6 +1,6 @@
 # ADR-001: Local network access and the trust boundary
 
-**Status:** Proposed · **Date:** 2026-12-13 · **Inspection snapshot:** `2b0fd65`
+**Status:** Proposed, revised · **Date:** 2026-12-13 · **Inspection snapshot:** `2b0fd65`
 **Supersedes:** nothing · **Blocks:** any patch touching `Reach`, `allow_local`,
 `blocked_number`, or the fetch gates.
 
@@ -116,38 +116,90 @@ address.**
 A boolean derived from a URL string cannot express this. The decision needs to
 be made where the request is created, by a value that records *who asked*.
 
-### 2.1 The rule
+### 2.1 The policy table
 
-| origin of the request | local access |
+This is a **proposal**, not a description of current behaviour.
+
+| `RequestInitiator` | local network access |
 | --- | --- |
-| the person typed the address and pressed Enter | **allowed, with the existing refusal message shown when it is a private address they typed deliberately** |
-| a link clicked inside a page | **denied** |
-| a form `action` on any page | **denied** |
-| a redirect (`3xx`) from a remote site | **denied** |
-| a download started by a page | **denied** |
-| a download the person started from a typed address | **allowed only through the same typed entry point**, never through a page-supplied URL |
+| `UserNavigation` | allowed under an explicit policy — see 2.1.1 |
+| `PageNavigation` | **deny** |
+| `FormSubmission` | **deny** |
+| `Redirect` | **re-evaluate**, never inherit. A redirect from a permitted request is a new request by a page, so it is `PageNavigation` for this purpose |
+| `UserDownload` | allowed under its own policy, separate from navigation |
+| `PageDownload` | **deny** |
 
-Note on the first row: "typed" does **not** mean "silently allowed". A typed
-private address is still an unusual act. The current behaviour already refuses
-and asks the person to type it deliberately; that is the acceptable model, and
-it must remain.
+### 2.1.1 What `UserNavigation` and `UserDownload` actually mean
 
-### 2.2 Naming
+This is the part that must be settled before code, because "the person typed it"
+is doing a lot of work in the table above and is easy to over-read.
+
+**What counts as `UserNavigation`:** an address entered in the address bar and
+confirmed by Enter. Nothing else. A click on a link is `PageNavigation` even
+though a person performed it — the *destination* was chosen by the page, and the
+destination is what this policy is about.
+
+**Does `UserNavigation` grant local access directly?** This ADR does **not**
+answer that, and it should not be guessed at while coding:
+
+- **Option A — typed means permitted.** A typed `http://192.168.1.1/` loads. It
+  is how a person configures their router. The risk is that a social-engineering
+  path ("click this, or paste this into your address bar") becomes a local-access
+  grant.
+- **Option B — typed means asked, not granted.** A typed private address
+  produces an explicit confirmation ("this is on your local network — open it?")
+  and only the confirmation permits the request. The risk is friction on a
+  legitimate, common action, and a dialog people learn to dismiss.
+
+The recommendation here is **Option B**, because the whole flaw in this ADR is
+that an act of navigation was silently upgraded to an authorisation. Option A
+does the same thing one level higher. But this is a product decision, not a
+security one, and it must be recorded as decided, not left to whoever writes the
+first patch.
+
+**`UserDownload`** is narrower than `UserNavigation`: only a download whose URL
+came from the address bar. A download triggered by a page is `PageDownload` and
+is denied, regardless of what the page's own UI claimed. A person clicking a
+"download" button in a page **has not** initiated `UserDownload` — the page did.
+
+### 2.2 Naming: `RequestInitiator`, not `Origin`
 
 `Reach::from_typed_address` is the wrong shape — a name that describes an input
-where a decision belongs. Replace it with an explicit origin:
+where a decision belongs. It is replaced by an explicit initiator:
 
-```
-Origin::Typed          // came from the address bar
-Origin::Link           // came from a document
-Origin::Form           // came from a submitted form
-Origin::Redirect       // came from a 3xx Location header
-Origin::Download { by_person: bool }
+```rust
+enum RequestInitiator {
+    UserNavigation,    // typed in the address bar and confirmed
+    PageNavigation,    // a link inside a document
+    FormSubmission,    // a form's action, chosen by the page
+    Redirect,          // a 3xx Location header
+    UserDownload,      // a download the person asked for by typed address
+    PageDownload,      // a download a page triggered
+}
 ```
 
-and one function that maps **origin** to permission, with no access to the URL
-string for the purpose of deciding. Whether an address is private becomes an
-input to the refusal *message*, not to the permission.
+**The name is `RequestInitiator` deliberately.** `Origin` is a defined term in
+web security — scheme + host + port, the unit of same-origin policy. It means
+something specific and different, and a security-critical type carrying that
+name would invite exactly the wrong assumptions six months from now. This type
+records **who asked**, not **where it points**.
+
+A single policy function maps initiator to permission. It must **not** take the
+URL as an argument, so no implementation can quietly reintroduce a decision from
+the string. Whether an address is private becomes an input to the refusal
+*message*, not to the permission.
+
+### 2.2.1 Why an enum and not a `bool`
+
+The current `allow_local: bool` collapses two separate decisions into one bit:
+
+1. **who initiated this request** — person, page, form, redirect, download;
+2. **whether that kind of initiator may reach the local network**.
+
+A boolean cannot represent (1), so it silently answers (2) for every caller,
+including callers that did not exist when the boolean was introduced. Every new
+path inherits an answer it was never granted. That is how `send_to` acquired
+local access without anyone deciding it should.
 
 ### 2.3 One gate, not two
 
@@ -174,6 +226,12 @@ A redirect is a new request. The decision must be re-taken for the new address,
 not inherited. The same applies to any internal re-request (retry, resume,
 `Range` continuation).
 
+**Specifically for redirects:** a `3xx` arriving in answer to a
+`UserNavigation` does **not** inherit `UserNavigation`'s permission. The next
+hop is initiated by the page (`Redirect` → treated as page-initiated for this
+policy). If the target is private, it is refused and the person sees the
+redirect target in the refusal rather than being silently taken there.
+
 ### 2.6 Resolution must not be repeated
 
 DNS rebinding works by answering the check with a public address and the
@@ -198,9 +256,12 @@ redirect starts a fresh `fetch_once`, which resolves again.
   relies on a web page posting to `127.0.0.1` will stop working. That is the
   point; there is no exemption list in this ADR.
 - A `3xx` to a private address is refused rather than followed.
-- `set_allow_local` either gets a deliberate call site with a stated policy, or
-  it is deleted. Leaving it unused is not an option — the ADR depends on it
-  being a decision.
+- `set_allow_local` is **deleted**, not wired up. `Fetcher` starts denied and
+  the only thing that can permit a local download is a `UserDownload`
+  initiator reaching the central policy. A setter that takes a `bool` is the
+  same defect in a different place: it lets any caller grant access without
+  saying who asked. "It currently has no callers" is **not** a security
+  property and this ADR does not rely on it.
 
 **Rejected alternatives:**
 
@@ -219,7 +280,7 @@ redirect starts a fresh `fetch_once`, which resolves again.
 A patch is not accepted until **all** of the following exist as executable
 tests that fail on today's code:
 
-1. `Reach`/`Origin` is not derived from a page-supplied address on the form,
+1. `RequestInitiator` is not derived from a page-supplied address on the form,
    link, redirect or page-download paths.
 2. IPv4 loopback, private and link-local are refused when the origin is a page.
 3. IPv6 `::1`, `fc00::/7`, `fe80::/10` are refused when the origin is a page.
@@ -250,6 +311,18 @@ acceptance tests rather than descriptions.
   directly with no DNS path. The question is open.
 - **Anything about `Cargo.lock` or CI.** Separate problem, see
   `CI-VERIFICATION.md`.
+
+## 5.1 Decisions still required before code
+
+This ADR settles the shape. Three things are deliberately left open, and each
+one changes the patch:
+
+1. **`UserNavigation` — Option A or Option B** (section 2.1.1). Typed means
+   permitted, or typed means asked? Recommended: **B**.
+2. **Where the refusal lives** — section 6. Origin decides *whether*, gate
+   decides *which addresses*. Needs to be confirmed, not assumed.
+3. **What happens to an already-open tab** when the policy changes mid-session.
+   Not addressed here, and it must be, or the first patch will silently choose.
 
 ## 6. Open question that must be answered before coding
 
