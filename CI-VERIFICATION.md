@@ -13,20 +13,31 @@ Nothing in this file is a measurement that was not run.
 The workflow was pushed at 03:05 UTC on 2026-12-13 and **it ran**. This is no
 longer a design document about something untested — it is a record of a failure.
 
-**Six runs, six failures.** Verified through the GitHub API, not from memory:
+**Every commit that touched this branch ran the workflow, twice, and failed
+twice.**
 
-| run | event | commit | conclusion |
+The run count is deliberately not the headline, because it is a moving target:
+**each new commit to this branch starts two more runs.** By the time you read
+this, the number is already old. A document that tracks it would be chasing its
+own tail, and each of these commits would make it wrong again.
+
+What is stable is the finding, so it is recorded per commit:
+
+| commit | push run | pull_request run | result |
 | --- | --- | --- | --- |
-| 49059681123 | push | `09d2cfa` | failure |
-| 49059681447 | pull_request | `09d2cfa` | failure |
-| 49059858969 | push | `f87abf6` | failure |
-| 49059863487 | pull_request | `f87abf6` | failure |
-| 49060019157 | push | `6a76e49` | failure |
-| 49060022401 | pull_request | `6a76e49` | failure |
+| `09d2cfa` | 49059681123 | 49059681447 | failure |
+| `f87abf6` | 49059858969 | 49059863487 | failure |
+| `6a76e49` | 49060019157 | 49060022401 | failure |
+| `1fd00fd` | 49060223588 | 49060227369 | failure |
 
-The last two were triggered by the commit that recorded this very failure, and
-they failed the same way — which is the correct outcome, not a surprise. Editing
-a comment about the lockfile does not change the lockfile.
+**All eight failed at the same step, with the same behaviour.** Measured `2026-12-13T03:12Z`;
+`total_count` was 8 at that moment, two per commit, and it will be higher later.
+
+Two of those commits (`6a76e49`, `1fd00fd`) did nothing but edit this document.
+They failed identically, which is the correct outcome and not a surprise:
+editing prose about the lockfile does not change the lockfile. It also means the
+red CI status is not a signal that anything got worse — it is the same one signal
+repeating.
 
 Workflow `CI` (id 451819917), `state: active`, path `.github/workflows/ci.yml`.
 So GitHub **does** execute this file — the "unknown — no run exists" row in the
@@ -87,11 +98,18 @@ Two failures look similar and prove opposite things.
 
 | | Environment failure | Lockfile-validation failure |
 | --- | --- | --- |
-| What happened | cargo started (it prints its version) but could not complete resolution: no usable `rustc`, no registry index | cargo reached the comparison and **refused** `Cargo.lock` because it does not match `Cargo.toml` |
-| What it proves | nothing about the lockfile | the lockfile is stale |
-| Seen here? | **yes** — in the resolution attempts that needed a usable `rustc` or a registry index; **not** in every Cargo command (`--version` and `--no-deps` succeeded) | **never** |
+| What happened | cargo started (it prints its version) but could not complete resolution: no usable `rustc`, no registry index | Cargo attempted to update `Cargo.lock`; `--locked` refused the update. **The log does not identify which change was required.** |
+| What it proves | nothing about the lockfile | the lockfile is stale, on that platform, for that commit |
+| Observed in the sandbox? | **yes** — in the resolution attempts that needed a usable `rustc` or a registry index; **not** in every Cargo command (`--version` and `--no-deps` succeeded) | **no** — the sandbox could not get far enough to provoke it |
+| Observed in CI? | **no** | **yes** — every run, both platforms, at the `Metadata` step |
 
-Everything below is the first column. Nothing here is evidence for the second.
+The second column used to say "never", and that was true only of the sandbox.
+CI has since produced this failure on every run. **Scope matters:** the sandbox
+finding and the CI finding are about different environments, and the "never"
+belonged to the first one.
+
+Everything below in this middle section is the **sandbox** column: the
+pre-CI investigation. Nothing there is evidence about the lockfile itself.
 
 ## What was attempted, and the exact outcome
 
@@ -308,10 +326,11 @@ Worth stating plainly because it keeps getting close to being conflated:
 None of the first two implies the third or fourth.
 
 This table used to end with "every row below them is empty". That was true
-before 2026-12-13 03:05 UTC. It is no longer: six runs now exist, and all six
-failed at the `Metadata` step. The bottom two rows are still empty — nothing has
-passed on either platform — but they are now empty for an observed reason
-rather than an untested one. See the first section.
+before 2026-12-13 03:05 UTC. It is no longer: every commit since has run the
+workflow and failed at the `Metadata` step (per-commit table at the top; the
+count itself is not quoted, because each commit adds to it). The bottom two rows
+are still empty — nothing has passed on either platform — but they are now empty
+for an observed reason rather than an untested one. See the first section.
 
 ## The procedure, for finding out what Cargo wants changed
 
@@ -530,7 +549,7 @@ this document records it. What follows in the middle of the document (the
 | the workflow runs metadata before check, in both build jobs | verified by reading `ci.yml` |
 | the workflow's YAML syntax is valid | verified by `js-yaml` |
 | job and step order matches the design | verified by reading the file |
-| GitHub Actions accepts and executes the workflow | **verified — 6 runs, workflow id 451819917, active** |
+| GitHub Actions accepts and executes the workflow | **verified — workflow id 451819917, active, runs on every push; per-commit run ids at the top** |
 | `--locked` refuses because `Cargo.lock` needs an update | **verified — exit 101 (Linux) / 1 (Windows) at Metadata** |
 | the rename is the change Cargo wanted | **unknown — the message does not name it** |
 | the workflow passes on Linux | **no — fails at Metadata, nothing compiled** |
