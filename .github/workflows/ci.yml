@@ -1,0 +1,208 @@
+# CI for the Rust reader.
+#
+# Three jobs: tests+build on Linux, the same on Windows, and a formatting and
+# lint pass. The Linux job installs the GUI development headers even though no
+# window is ever opened - `eframe` is compiled with the `x11` and `wayland`
+# features (Cargo.toml), so the crate links against them whether or not a
+# display exists.
+#
+# What this proves: 342 unit tests, 103 self-test assertions, and a release
+# build, on two platforms.
+#
+# What it does NOT prove: that the browser window opens, renders, or can be
+# used. That is the one thing CI cannot check, and no virtual display should be
+# added to pretend otherwise.
+#
+# `--locked` IS used, and it is the point of the exercise.
+#
+# Without it, `cargo test` will happily rewrite Cargo.lock inside CI and then
+# go green against a lockfile that does not match the one in the repository.
+# That is the failure mode this project keeps hitting: a green result that
+# means nothing. With it, a mismatch fails loudly at the first cargo command.
+#
+# POSSIBLE FIRST-RUN FAILURE, with a known candidate cause - and this is an
+# inference, not a measurement. The lockfile's root package is still named
+# `browserworks-app` (Cargo.lock:172) while Cargo.toml says `clipdove-browser`.
+# Cargo is documented to rewrite the root entry on resolve, which suggests
+# --locked will refuse. It was NOT tested, and could not be. Two independent
+# blockers, both in CARGO-VERIFICATION.md:
+#   1. no rustc - every cargo path that reaches resolution probes it first.
+#   2. no registry index and no crate cache (~/.cargo does not exist), so even
+#      a perfect lockfile cannot be resolved offline; `cargo fetch --locked
+#      --offline` dies with "no matching package named eframe found". The
+#      network route to the index is blocked too.
+# Read the first failure before acting on it.
+#
+# When that first run fails, do not remove --locked to get a green tick. Read
+# the error. If it is the root-name rename, the fix is `cargo check` (which
+# updates the existing lockfile rather than re-resolving it - NOT
+# `cargo generate-lockfile`, which may change many versions at once), then
+# `git diff -- Cargo.lock`, then commit only after that diff has been read. If
+# the diff shows anything besides the root name, stop and analyse before
+# committing.
+#
+# HOW TO READ THE FIRST RUN. Both build jobs run these in this order, as two
+# separate named steps, so the log itself answers the question - it is not an
+# instruction for a human to run something first:
+#   1. "Metadata (step 1 - was the lockfile accepted?)"
+#      Fails here    -> the problem is resolution or the lockfile itself.
+#      Succeeds here -> Cargo accepted the lockfile for metadata resolution.
+#                       Any later failure must be diagnosed separately; it
+#                       may be compilation, build-script, target, or
+#                       environment related.
+#   2. "Check (step 2 - compile and build scripts)"
+#      Reaching it at all means step 1 passed. Build-script failures land
+#      here, not at step 1, and must not be read as a lockfile problem. This
+#      tree builds aws-lc-sys (via rustls -> aws-lc-rs), which WANTS cmake and
+#      a C compiler at that stage; a missing cmake would surface as a
+#      build-script error there. Note "wants": that the crate is in the
+#      lockfile does not prove the cmake executable exists on the runner, nor
+#      that the build works. Do NOT add cmake to "System dependencies"
+#      speculatively. Add it only if a log names the cmake executable as the
+#      cause. See CI-VERIFICATION.md.
+# Both outputs are the evidence, not a summary of them. A failed step 1 with a
+# registry error is an environment failure and says nothing about the
+# lockfile. Only a lockfile-comparison message proves the lockfile is stale.
+#
+# What --locked does NOT mean: that the dependencies are safe, or that the
+# build is reproducible. It only means Cargo may not change the lockfile
+# during this run.
+
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-linux:
+    name: Linux / test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      # The crates link against these; without them the build fails at link
+      # time even though nothing in the test suite opens a window.
+      - name: System dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            pkg-config \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libx11-dev \
+            libgl1-mesa-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      # Step 1 of the documented order. Output goes to a file so the log stays
+      # readable; stderr is not redirected, so a failure still shows its reason
+      # in the log. Exit code is what matters here.
+      - name: Metadata (step 1 - was the lockfile accepted?)
+        run: cargo metadata --format-version 1 --locked > metadata.json
+
+      # Step 2 of the documented order. Getting here means step 1 passed, so a
+      # failure here is NOT a lockfile mismatch. See the header.
+      - name: Check (step 2 - compile and build scripts)
+        run: cargo check --locked
+
+      - name: Unit tests
+        run: cargo test --locked --all-targets
+
+      # --selftest returns at src/main.rs before eframe::run_native, and does
+      # not touch the network, so it runs headless. It exits non-zero on
+      # failure, which is why the exit code can be trusted here.
+      - name: Self-tests (headless)
+        run: cargo run --locked -- --selftest
+
+      - name: Release build
+        run: cargo build --locked --release
+
+  test-windows:
+    name: Windows / test and build
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Metadata (step 1 - was the lockfile accepted?)
+        run: cargo metadata --format-version 1 --locked > metadata.json
+
+      - name: Check (step 2 - compile and build scripts)
+        run: cargo check --locked
+
+      - name: Unit tests
+        run: cargo test --locked --all-targets
+
+      - name: Self-tests (headless)
+        run: cargo run --locked -- --selftest
+
+      - name: Release build
+        run: cargo build --locked --release
+
+  # TEMPORARY AND NON-BLOCKING. This job reports formatting and lints; it does
+  # not gate anything. `continue-on-error: true` on both steps means a red run
+  # here will not fail the workflow, and a green one is NOT evidence that the
+  # tree is clean - it means the commands ran, not that they passed.
+  #
+  # The tree has never been formatted or linted (no toolchain has ever been
+  # available), so making this a gate today would fail every commit for
+  # reasons unrelated to the change. The sequence is: run it, see the real
+  # output, format the tree in one dedicated commit, then remove
+  # `continue-on-error` and make it a gate. Until that commit exists, treat
+  # this job's result as information, never as a pass.
+  lint:
+    name: Format and lints (NOT a gate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config \
+            libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: rustfmt (reports only, does not gate)
+        continue-on-error: true
+        run: cargo fmt --all -- --check
+
+      - name: clippy (reports only, does not gate)
+        continue-on-error: true
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      # Written into the job summary so the result cannot be mistaken for a
+      # pass when someone looks at the run later.
+      - name: Say plainly that this job does not gate
+        if: always()
+        run: |
+          {
+            echo "### Formatting and lint results are informational"
+            echo ""
+            echo "This job uses continue-on-error, so a green run means the"
+            echo "commands executed - **not** that the tree is formatted or lint-clean."
+            echo "The blocking checks are test-linux and test-windows."
+          } >> "$GITHUB_STEP_SUMMARY"
