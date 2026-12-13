@@ -6,12 +6,16 @@
 # features (Cargo.toml), so the crate links against them whether or not a
 # display exists.
 #
-# What this proves: 342 unit tests, 103 self-test assertions, and a release
-# build, on two platforms.
+# What this is meant to prove, once it passes: 342 unit tests, 103 self-test
+# assertions, and a release build, on two platforms.
 #
-# What it does NOT prove: that the browser window opens, renders, or can be
-# used. That is the one thing CI cannot check, and no virtual display should be
-# added to pretend otherwise.
+# What it has proven so far: nothing. The first runs failed at the very first
+# cargo step, on both platforms, so no test and no build has executed in CI
+# yet. See CI-VERIFICATION.md for the runs and their exit codes.
+#
+# What it can never prove, pass or fail: that the browser window opens,
+# renders, or can be used. That is the one thing CI cannot check, and no
+# virtual display should be added to pretend otherwise.
 #
 # `--locked` IS used, and it is the point of the exercise.
 #
@@ -26,7 +30,9 @@
 # Cargo is documented to rewrite the root entry on resolve, which suggests
 # --locked will refuse. It was NOT tested, and could not be. Two independent
 # blockers, both in CARGO-VERIFICATION.md:
-#   1. no rustc - every cargo path that reaches resolution probes it first.
+#   1. no rustc - the metadata and check attempts probed it and stopped there.
+#      Not every cargo command does: `cargo fetch` reached the registry index
+#      and failed for that reason instead.
 #   2. no registry index and no crate cache (~/.cargo does not exist), so even
 #      a perfect lockfile cannot be resolved offline; `cargo fetch --locked
 #      --offline` dies with "no matching package named eframe found". The
@@ -34,12 +40,17 @@
 # Read the first failure before acting on it.
 #
 # When that first run fails, do not remove --locked to get a green tick. Read
-# the error. If it is the root-name rename, the fix is `cargo check` (which
-# updates the existing lockfile rather than re-resolving it - NOT
-# `cargo generate-lockfile`, which may change many versions at once), then
-# `git diff -- Cargo.lock`, then commit only after that diff has been read. If
-# the diff shows anything besides the root name, stop and analyse before
-# committing.
+# the error. The first runs did fail here, and the message was "cannot update
+# the lock file because --locked was passed" - which does NOT name what needed
+# changing, so the root-name rename is still only a candidate, not a cause.
+#
+# To find out what Cargo wants changed, run on a scratch copy of the tree, never
+# in the repo:
+#       cargo metadata --format-version 1 > metadata.json
+#       git diff -- Cargo.lock
+# Do NOT use `cargo generate-lockfile`, which rewrites the whole graph. And do
+# not assume `cargo check` touches only one line either - the diff decides that,
+# and every changed line gets read before anything is committed.
 #
 # HOW TO READ THE FIRST RUN. Both build jobs run these in this order, as two
 # separate named steps, so the log itself answers the question - it is not an

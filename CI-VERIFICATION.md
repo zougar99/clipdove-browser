@@ -1,11 +1,79 @@
 # Cargo.lock verification — the state of the question
 
-**Document updated:** 2026-12-13 · **Environment measurements:** 2026-12-12
+**Document updated:** 2026-12-13 · **First CI run:** 2026-12-13 03:05 UTC
+· **Environment measurements:** 2026-12-12
 (the sandbox has Cargo 1.100.1, but no usable `rustc` toolchain and no
 available crates.io registry/index access. No environment measurement was
 repeated on 2026-12-13.)
 
 Nothing in this file is a measurement that was not run.
+
+## The first CI run: what it actually returned
+
+The workflow was pushed at 03:05 UTC on 2026-12-13 and **it ran**. This is no
+longer a design document about something untested — it is a record of a failure.
+
+**Four runs, four failures.** Verified through the GitHub API, not from memory:
+
+| run | event | commit | conclusion |
+| --- | --- | --- | --- |
+| 49059681123 | push | `09d2cfa` | failure |
+| 49059681447 | pull_request | `09d2cfa` | failure |
+| 49059858969 | push | `f87abf6` | failure |
+| 49059863487 | pull_request | `f87abf6` | failure |
+
+Workflow `CI` (id 451819917), `state: active`, path `.github/workflows/ci.yml`.
+So GitHub **does** execute this file — the "unknown — no run exists" row in the
+status table below is now answered.
+
+**Where it stopped.** Both build jobs failed at step 6 (Linux) / step 5
+(Windows), the `Metadata` step, before `cargo check` ever ran:
+
+| step | Linux | Windows |
+| --- | --- | --- |
+| checkout, toolchain, cache | success | success |
+| System dependencies | success | **no such step** |
+| **Metadata (step 1)** | **failure** | **failure** |
+| Check (step 2) | skipped | skipped |
+| Unit tests | skipped | skipped |
+| Self-tests | skipped | skipped |
+| Release build | skipped | skipped |
+
+**Exit codes, from the check-run annotations** (the job logs themselves live on
+a blob host that is not reachable from here, so the raw text was not read):
+
+| job | exit code |
+| --- | --- |
+| Linux / test and build | **101** |
+| Windows / test and build | **1** |
+| Format and lints — clippy | **101** |
+| Format and lints — rustfmt | **1** |
+
+**What this establishes, and what it does not:**
+
+- **Established:** `cargo metadata --format-version 1 --locked` requires a
+  change to `Cargo.lock` and `--locked` prevented it. The lockfile is stale for
+  this tree on both platforms. This is now measured, not hypothesised.
+- **Not established:** *what* change Cargo wanted. The message says a change was
+  refused; it does not say which. The root-package rename from
+  `browserworks-app` to `clipdove-browser` remains a **candidate**, and nothing
+  more. It is still not the proven cause.
+- **Not established:** that compilation works on either platform. Nothing was
+  compiled. `cargo check` never ran.
+- **Not established:** the test suite. Not one of the 342 tests executed in CI.
+
+**The lint job is the important trap here.** GitHub reports it **success**, and
+that success means nothing:
+
+| command | real result |
+| --- | --- |
+| `cargo fmt --all -- --check` | **failed, exit 1** — formatting differences in several files |
+| `cargo clippy --locked --all-targets -- -D warnings` | **failed, exit 101** — the same lockfile refusal |
+
+Both carry `continue-on-error: true`, so the job is green while both commands
+are red. This is exactly what that job's own comment warned about, and it is now
+observed rather than predicted. **The tree is not formatted and does not pass
+clippy.** Neither fact may be reported as a pass.
 
 ## The distinction that matters
 
@@ -233,9 +301,15 @@ Worth stating plainly because it keeps getting close to being conflated:
 
 None of the first two implies the third or fourth. Every statement made about
 `ci.yml` so far is in the top two rows only, and every row below them is empty.
-That is the actual state of the CI work: **designed and reviewed, never run.**
+That was the state before 2026-12-13 03:05 UTC. It is no longer true: four runs
+exist and all four failed, at the `Metadata` step. See the first section.
 
-## The procedure, for a machine that has a toolchain and a network
+## The procedure, for finding out what Cargo wants changed
+
+The first CI run answered the part this procedure was written to answer: `--locked`
+**does** refuse, and the lockfile **is** stale. What it did not answer is *what*
+Cargo wants changed. That is what is left, and it needs a machine with a
+toolchain — the sandbox still has none.
 
 Run in this order and **record the full output of each**, not a summary.
 Run step 3 before step 4: that isolates lockfile and dependency-resolution
@@ -399,11 +473,13 @@ proven safe: the diff is checked either way.
 
 ## Files
 
-- `.github/workflows/ci.yml` — **208 lines.** The review copy was promoted to the
+- `.github/workflows/ci.yml` — **219 lines.** The review copy was promoted to the
   real workflow: `ci.new.yml` was moved into `.github/workflows/` and the
   157-line original replaced. `ci.new.yml` no longer exists; keeping both would
-  have meant two diverging copies of the same file. The change is **committed
-  and pushed** as of this revision.
+  have meant two diverging copies of the same file. It has since been corrected
+  in three places after the first runs, because three comments in it described
+  cargo in ways the runs disproved: "What this proves", "every cargo path", and
+  the claim that `cargo check` does not re-resolve.
 - `Cargo.lock` — **unchanged**, `git status` clean.
 
 What changed relative to the 157-line original, in full:
@@ -423,8 +499,11 @@ What changed relative to the 157-line original, in full:
   runs metadata-then-check, as two named steps, so the log itself answers which
   stage failed.
 
-The first run of this file has **never happened**. Everything in this document
-about it is design and review.
+The first run of this file has happened, four times, and failed four times — at
+the `Metadata` step, before anything was compiled. The section at the top of
+this document records it. What follows in the middle of the document (the
+`--locked` investigation) is the pre-run history and is kept because it explains
+*why* the workflow was built the way it is; it is not the current state.
 
 ## Status of every claim in this document
 
@@ -439,7 +518,11 @@ about it is design and review.
 | the workflow runs metadata before check, in both build jobs | verified by reading `ci.yml` |
 | the workflow's YAML syntax is valid | verified by `js-yaml` |
 | job and step order matches the design | verified by reading the file |
-| GitHub Actions accepts and executes the workflow | **unknown — no run exists** |
-| the workflow passes on Linux | **unknown — never run** |
-| the workflow passes on Windows | **unknown — never run** |
+| GitHub Actions accepts and executes the workflow | **verified — 4 runs, workflow id 451819917, active** |
+| `--locked` refuses because `Cargo.lock` needs an update | **verified — exit 101 (Linux) / 1 (Windows) at Metadata** |
+| the rename is the change Cargo wanted | **unknown — the message does not name it** |
+| the workflow passes on Linux | **no — fails at Metadata, nothing compiled** |
+| the workflow passes on Windows | **no — fails at Metadata, nothing compiled** |
+| the tree is formatted | **no — `cargo fmt --check` exit 1, non-gating** |
+| the tree passes clippy | **no — exit 101, non-gating** |
 | the CI workflow changes are verified end-to-end | **no — no successful GitHub Actions run exists yet** |
