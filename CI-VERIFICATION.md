@@ -261,18 +261,32 @@ Write-Output "metadata exit=$metadataExit"
 Get-Content -Raw .\metadata.stderr.txt
 ```
 
-`$PSVersionTable.PSVersion` comes **first**, because it changes how the artefact
-in step 2 was written. PowerShell 7.4 changed redirection of a native program's
-`stdout` to a file to preserve the raw byte stream instead of decoding and
-re-encoding it, so `metadata.json` from 7.4 and from 7.3 are not necessarily
-byte-identical. That does not change Cargo's result or its exit code — it
-changes how to read the file afterwards, and a record of the version costs one
-line.
+`$PSVersionTable.PSVersion` comes **first** as **context, not as a setting** —
+it does not change how anything is written, it records which version's
+behaviour applies, and that decides how to read the result afterwards.
+
+- **PowerShell 7.4 and later:** redirecting a native program's `stdout` to a
+  file preserves the raw byte stream instead of decoding it to text and
+  re-encoding it.
+- **Before 7.4:** the output goes through a text conversion before it is
+  written.
+
+So `metadata.json` from 7.4 and from 7.3 are not necessarily byte-identical.
+Session settings can also affect text encoding — for example
+`$PSDefaultParameterValues['Out-File:Encoding']` — and none of that is captured
+by the version number alone.
+
+None of this changes Cargo's result or its exit code. It changes how to read the
+file afterwards, and one line of record costs nothing.
 
 Three separate pieces of evidence, deliberately not merged:
 
-- `metadata.json` — Cargo's `stdout`;
-- `metadata.stderr.txt` — Cargo's `stderr`, verbatim;
+- `metadata.json` — Cargo's `stdout`. Byte preservation applies here from
+  PowerShell 7.4 onward; before that it is a text conversion;
+- `metadata.stderr.txt` — Cargo's `stderr`, captured separately. **Not claimed
+  byte-for-byte**: the documented byte-preservation guarantee is for a native
+  program's `stdout` from PowerShell 7.4 onward, not for every output stream. It
+  is the error text as recorded, and that is what it is used for;
 - `$metadataExit` — the real numeric exit code.
 
 Plus one piece of context that is not evidence but decides how to read it: the
@@ -305,8 +319,10 @@ git diff -- Cargo.lock
 
 1. the output of `rustc --version`;
 2. the output of `cargo --version`;
-3. the **full** error message from `metadata`, if there is one — verbatim, not
-   paraphrased (on Windows this is the contents of `metadata.stderr.txt`);
+3. the **full** error message from `metadata`, if there is one — complete and
+   unparaphrased (on Windows this is the contents of `metadata.stderr.txt`, as
+   captured; no claim that the captured file is byte-for-byte identical to what
+   Cargo emitted);
 4. the `metadata` **exit code**;
 5. on Windows only, `$PSVersionTable.PSVersion` — context, not evidence: it
    tells the reader how `metadata.json` was encoded.
@@ -335,9 +351,9 @@ The three outcomes are **not symmetric**, and the asymmetry is the point:
 - **3 fails with a registry/network error** → environment failure. Nothing about
   the lockfile. Stop.
 - **3 fails with a lockfile-must-update message** → the lockfile is stale.
-  Record the message verbatim. Do **not** conclude the rename caused it until
-  the message says so; something else in the graph may be the reason, and the
-  fix depends on which.
+  Record the message in full, as captured. Do **not** conclude the rename caused
+  it until the message says so; something else in the graph may be the reason,
+  and the fix depends on which.
 - **3 succeeds** → Cargo accepted the lockfile for metadata resolution. The
   root-package rename hypothesis is **false**: the `--locked` failure
   anticipated from that rename will not occur. This does **not** establish that
