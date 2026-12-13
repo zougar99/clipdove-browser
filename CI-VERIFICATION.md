@@ -157,9 +157,19 @@ candidate by elimination of everything visible.
 read a file and compare strings — it re-resolves against the registry index and
 compares the *result*. Feature unification, newer versions in the index, and
 Cargo's own model of the root package can all differ from anything a text
-inspection can see. **This check cannot substitute for running the resolver**, and
-it does not prove the rename is the cause. It only proves that nothing else in
-the file is obviously wrong.
+inspection can see.
+
+**To be exact about what has and has not run:** the resolver path *was* invoked,
+in CI. `cargo metadata --format-version 1 --locked` ran on both platforms, Cargo
+reached the index and attempted an update, and `--locked` refused it. So it is
+not true that the resolver has never executed. What has never happened is a
+**successful unrestricted resolution whose result was captured** — there is no
+`cargo metadata` output without `--locked`, and no `git diff -- Cargo.lock`
+showing what Cargo wanted changed.
+
+So the required lockfile change remains **unidentified**, and this check cannot
+substitute for it. It only proves that nothing else in the file is obviously
+wrong.
 
 ## The distinction that matters
 
@@ -615,6 +625,8 @@ this document records it. What follows in the middle of the document (the
 | root name mismatch, isolated to one line, no dependants | verified by file |
 | `cmake` executable absent from the runner image | **unknown** |
 | `aws-lc-sys` builds on either runner | **unknown** |
+| the resolver path ran in CI | **verified — Cargo reached the index, then `--locked` refused** |
+| a successful unrestricted resolution was captured | **no — never** |
 | `--locked` refuses the rename | **unknown — untestable here** |
 | the rename is the *only* reason `--locked` could reject this lockfile | **unknown — not assumed** |
 | the workflow runs metadata before check, in both build jobs | verified by reading `ci.yml` |
