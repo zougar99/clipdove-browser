@@ -126,6 +126,41 @@ are red. This is exactly what that job's own comment warned about, and it is now
 observed rather than predicted. **The tree is not formatted and does not pass
 clippy.** Neither fact may be reported as a pass.
 
+## What a static check of the lockfile can and cannot rule out
+
+Without `rustc` there is no resolver, but the lockfile can still be checked for
+**internal consistency**. That was done, on the committed file, and it narrows
+the hypothesis — but it does not close it.
+
+**Checks run, all against `Cargo.lock` and `Cargo.toml` as committed:**
+
+| check | result |
+| --- | --- |
+| every manifest dependency present in the lockfile | **yes** — eframe, egui, image, flate2, rustls, webpki-roots |
+| every one at a version satisfying its manifest requirement | **yes** — 0.32.3 / 0.32.3 / 0.25.10 / 1.1.11 / 0.23.49 / 0.26.11 |
+| root package's dependency list | exactly those six |
+| packages reachable from the root | **317 of 317** — no orphans |
+| dependency references that resolve to no package | **0** |
+| root package has `source` or `checksum` | **no** — path package, as expected |
+| the one thing that differs from `Cargo.toml` | **the root name: `browserworks-app` vs `clipdove-browser`** |
+
+One thing this turned up that looks odd and is not: `webpki-roots 0.26.11` lists
+`webpki-roots 1.0.12` as its own dependency. That is a compatibility shim inside
+the crate, it is in the lockfile, and it resolves. It is not a duplicate-entry
+error.
+
+**What this establishes:** the lockfile is *statically* coherent, and the root
+name is the only mismatch visible in the file. That makes the rename the leading
+candidate by elimination of everything visible.
+
+**What it does not establish:** that Cargo's resolver agrees. A resolver does not
+read a file and compare strings — it re-resolves against the registry index and
+compares the *result*. Feature unification, newer versions in the index, and
+Cargo's own model of the root package can all differ from anything a text
+inspection can see. **This check cannot substitute for running the resolver**, and
+it does not prove the rename is the cause. It only proves that nothing else in
+the file is obviously wrong.
+
 ## The distinction that matters
 
 Two failures look similar and prove opposite things.
