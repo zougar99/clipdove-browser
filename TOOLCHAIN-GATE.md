@@ -123,6 +123,7 @@ rustup show
 git status --short Cargo.lock          # BEFORE - evidence, not an echo
 git rev-parse HEAD                     # BEFORE - the state status is relative to
 git hash-object Cargo.lock             # BEFORE - content, not a diff against HEAD
+stat -c %y Cargo.lock                  # BEFORE - mtime, to detect a write the hash hides
 cargo metadata --format-version 1 --locked \
   > metadata.json 2> metadata.stderr.txt
 metadata_exit=$?
@@ -130,6 +131,7 @@ echo "metadata exit=$metadata_exit"
 git status --short Cargo.lock          # AFTER
 git rev-parse HEAD                     # AFTER - must equal the BEFORE value
 git hash-object Cargo.lock             # AFTER - must equal the BEFORE value
+stat -c %y Cargo.lock                  # AFTER - mtime: detects a write the hash hides
 git diff -- Cargo.lock
 ```
 
@@ -162,6 +164,7 @@ rustup show
 git status --short Cargo.lock          # BEFORE
 git rev-parse HEAD                     # BEFORE
 git hash-object Cargo.lock             # BEFORE
+(Get-Item Cargo.lock).LastWriteTimeUtc # BEFORE
 cargo metadata --format-version 1 --locked > metadata.json 2> metadata.stderr.txt
 $metadataExit = $LASTEXITCODE
 "metadata exit=$metadataExit"
@@ -169,6 +172,7 @@ Get-Item metadata.json, metadata.stderr.txt | Select-Object Name, Length
 git status --short Cargo.lock          # AFTER
 git rev-parse HEAD                     # AFTER - must equal BEFORE
 git hash-object Cargo.lock             # AFTER - must equal BEFORE
+(Get-Item Cargo.lock).LastWriteTimeUtc # AFTER - must equal BEFORE
 git diff -- Cargo.lock
 ```
 
@@ -271,6 +275,39 @@ stash, a commit, a reset all change `HEAD` or `status` output, but the blob hash
 changes only if the bytes did. Comparing the hash before and after is the only
 check that answers "did this command change this file" without qualifications.
 
+**But it answers a narrower question than it looks like, and the difference
+matters here.** A before/after hash comparison proves **the final content is
+identical**. It does **not** prove the file was never written. A process that
+rewrote `Cargo.lock` and then restored the same bytes — or an atomic write
+followed by a revert — leaves the hash unchanged and is invisible to this check.
+
+For a lockfile question that gap is not cosmetic. If `cargo metadata --locked`
+had written the lockfile and then something put it back, the hash says "nothing
+happened" while the `--locked` guarantee was still violated during the run.
+
+**Cheap detector, added to the sequence:** the file's modification time.
+
+```powershell
+(Get-Item Cargo.lock).LastWriteTimeUtc    # BEFORE
+(Get-Item Cargo.lock).LastWriteTimeUtc    # AFTER  - must equal BEFORE
+```
+
+Same content plus a **newer modification time** means the file was written.
+That is the case worth investigating, and it is exactly the case the hash cannot
+see. The reverse — unchanged mtime with changed content — would mean a filesystem
+or a tool preserving timestamps, and is worth noting if it ever appears.
+
+So the pre/post state has four readings, each with a different reach:
+
+| reading | proves | cannot see |
+| --- | --- | --- |
+| `rev-parse HEAD` | which commit `status` is relative to | working-tree content |
+| `status --short` | working file differs from `HEAD` | a change that matches `HEAD` |
+| `hash-object` | final bytes are identical | a write that was undone |
+| `LastWriteTimeUtc` | **whether the file was written at all** | what was written |
+
+None of the four is redundant and no two of them together cover the fourth.
+
 If `HEAD` moved between the two readings, **that is a finding in itself** and it
 must be explained before the lockfile evidence is read at all — something ran
 during the measurement.
@@ -303,9 +340,9 @@ this one is right and the other is stale.
 | ADR-001 local network access | **Accepted** | four decisions, §5.1 |
 | ADR-002 mixed resolution sets | **Accepted — Option C** | normative rule, §3.1 |
 | `SKELETON-REVIEW.md` | **Stable** | design agreed; no code written from it |
-| `TOOLCHAIN-GATE` | **BLOCKED / HARD STOP** | six commands, six 127 |
+| `TOOLCHAIN-GATE` | **BLOCKED / HOLD** | six commands, six 127 |
 | `Cargo.lock` validation | **not done** | `metadata` never ran |
-| Compilation | **not done** | no `check` result exists |
+| Compilation / Tests | **not run** | no `check` or `test` result exists |
 | Tests | **not done** | no `test` result exists |
 | Code changes | **none** | `git status --short` empty |
 
@@ -313,11 +350,25 @@ this one is right and the other is stale.
 
 Fixed, so a later reading cannot quietly reorder it:
 
-1. `HEAD` **before** the run.
+1. `HEAD` **before** the run, and the same value **after**. A moved `HEAD`
+   **stops** the lockfile reading until the move is explained — something ran
+   during the measurement, and its effect is unknown.
 2. `git status --short Cargo.lock` **before** the run.
-3. `metadata` exit code, and the size of both output files.
-4. JSON validity, and that `packages` is present **and an array**.
-5. `git status --short Cargo.lock` **after**, plus the diff.
+3. `git hash-object` and the modification time **before** the run.
+4. `metadata` exit code, and the size of both output files.
+5. JSON validity, and that `packages` is present **and an array**.
+6. `git status --short Cargo.lock` **after**, plus hash and mtime, plus the diff.
+
+Step 3 is read as a **pair**, and the pair is what carries the meaning:
+
+- same hash, same mtime → the file was not touched
+- same hash, **newer mtime** → the file **was written** and the bytes came back.
+  This is the case the hash cannot see, and it is the one that would matter for
+  a `--locked` guarantee
+- different hash → the content changed; the diff says how
+
+**A before/after hash proves the final content is identical. It does not prove
+nothing was written.** That distinction is the reason mtime is in the list.
 
 **No verdict on the lockfile from the exit code alone, and none from the diff
 alone.** Either one on its own is a fact about one file at one moment; the
