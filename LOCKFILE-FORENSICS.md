@@ -235,10 +235,24 @@ Two honest limits:
 
 ## 6. Status
 
-**Method B is selected; no repair is performed.** The edit to `Cargo.lock:172`
-waits for **explicit approval**.
+**Method B: Accepted. Execution: not approved.** These are two separate steps and
+neither implies the other.
 
-What is decided: the method, the one-line change, and the six acceptance
+| | |
+| --- | --- |
+| Method | **B — accepted** |
+| Target | `Cargo.lock:172` only |
+| Expected diff | one line |
+| Code changes | none |
+| ADR-001 / ADR-002 | frozen |
+| Toolchain gate | HOLD |
+| Metadata / compilation / tests | not run |
+
+Accepting B adopts **the method and the six conditions in §4.2**. It is not
+permission to write the file. The edit to `Cargo.lock:172` still waits for a
+separate, explicit instruction; nothing in this document asks for or grants it.
+
+What remains decided: the method, the one-line change, and the six acceptance
 conditions in §4.2.
 
 What is still unproven, and what the next measurement has to settle: **that
