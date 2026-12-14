@@ -304,9 +304,37 @@ So the pre/post state has four readings, each with a different reach:
 | `rev-parse HEAD` | which commit `status` is relative to | working-tree content |
 | `status --short` | working file differs from `HEAD` | a change that matches `HEAD` |
 | `hash-object` | final bytes are identical | a write that was undone |
-| `LastWriteTimeUtc` | **whether the file was written at all** | what was written |
+| `LastWriteTimeUtc` | **whether the recorded modification time changed** | whether a write happened |
 
-None of the four is redundant and no two of them together cover the fourth.
+None of the four is redundant. **And none of them is an absolute proof that no
+write happened**, including mtime.
+
+### The mtime reading is an indicator, not a record
+
+`LastWriteTimeUtc` changed is evidence that *something touched the file*, not proof
+that a write occurred. It fails in both directions:
+
+- a tool **writes and restores identical content** → mtime changes even though the
+  bytes and the hash are the same;
+- a tool **writes, restores the content, and also preserves the old mtime** → the
+  mtime reading shows nothing;
+- **filesystem timestamp resolution** can swallow two writes that land in the same
+  tick.
+
+So the honest table is what each measurement can be concluded to say:
+
+| measurement | what can be concluded |
+| --- | --- |
+| `HEAD` before/after | whether the Git reference moved |
+| `git status --short` | whether the working file differs from `HEAD` |
+| `hash-object` before/after | whether the **final content** is identical |
+| `mtime` before/after | whether the **recorded modification time changed** |
+
+**Conclusion: the six before and six after readings make the check more reliable.
+They do not, on their own, prove the absence of a transient write.** The only way
+to know that is the exit code and the command's own output, which is why the
+`--locked` step's exit code is read first and the file readings support it — not
+the reverse.
 
 If `HEAD` moved between the two readings, **that is a finding in itself** and it
 must be explained before the lockfile evidence is read at all — something ran
@@ -330,6 +358,56 @@ Three details that are not style:
   non-zero exit, and the byte count is the cheapest way to tell them apart
   before reading either.
 
+## 0.6.2 What GitHub Actions already proves — and what it does not
+
+The local environment is blocked, but **CI runs on GitHub's runners, and it has
+been running on every push.** That is a second, independent measurement and it
+was not being read. Results, from the API, 2026-12-14:
+
+**Run `49191344051`, `head_sha cd58acf9`, `conclusion: failure`:**
+
+| job | result | where it stopped |
+| --- | --- | --- |
+| Linux / test and build | **failure** | step 6 `Metadata (step 1 — was the lockfile accepted?)` → **exit 101** |
+| Windows / test and build | **failure** | step 5 `Metadata (step 1 …)` → **exit 1** |
+| Format and lints (NOT a gate) | success | — |
+
+Six consecutive runs, on `865166f`, `632a9f1`, `28cce3e`, `4936199`, `cd58acf`,
+all `failure`. In every one of them the metadata step is the failure and every
+step after it is **skipped**: `Check`, `Unit tests`, `Self-tests (headless)`,
+`Release build`.
+
+**So this much is now measured, not inferred:**
+
+1. The toolchain **exists** on GitHub's runners — `dtolnay/rust-toolchain@stable`
+   and `Swatinem/rust-cache@v2` both succeed. The local block is a property of
+   *this sandbox*, not of the project.
+2. `cargo metadata --format-version 1 --locked` **fails on both Linux and Windows
+   runners** — exit 101 on Linux (Cargo's failure code) and exit 1 on Windows.
+3. Because step 1 fails, **no compile and no test has ever run in CI either**.
+   `Check`, `Unit tests` and `Release build` are all `skipped`, not `success`.
+
+**What it does not prove, and must not be read as:**
+
+- **Why** metadata fails. Exit 101 is "Cargo failed"; it is not a reason. The job
+  log that contains the message is on a host this environment cannot reach
+  (`blob.core.windows.net` returns EOF), so the specific error text is **not
+  available here**. The `browserworks-app` root-name mismatch remains a
+  **hypothesis** — this is the first evidence that *something* in resolution
+  fails, not evidence about *what*.
+- **That `Cargo.lock` is valid or invalid.** The lockfile has not been examined;
+  the command that would examine it errors.
+- **That the local `metadata` check is unnecessary.** A CI failure on a runner is
+  not a local measurement of the same file at the same moment, and the earlier
+  rule stands: results are tied to the same `HEAD`, and local and CI evidence are
+  kept separate.
+
+**This changes the priority, not the status.** The lockfile question is no longer
+blocked on a local toolchain alone — **it is reproducible on GitHub's runners**,
+where the full error message exists. Extracting that message (an artifact, or the
+log line) is the shortest path to the answer, and it is not something this
+environment can do.
+
 ## 0.7 Phase status — the single authority
 
 Anything not in this table is not agreed. If another document disagrees with it,
@@ -341,8 +419,8 @@ this one is right and the other is stale.
 | ADR-002 mixed resolution sets | **Accepted — Option C** | normative rule, §3.1 |
 | `SKELETON-REVIEW.md` | **Stable** | design agreed; no code written from it |
 | `TOOLCHAIN-GATE` | **BLOCKED / HOLD** | six commands, six 127 |
-| `Cargo.lock` validation | **not done** | `metadata` never ran |
-| Compilation / Tests | **not run** | no `check` or `test` result exists |
+| `Cargo.lock` validation | **not done** | local `metadata` never ran; CI `metadata --locked` **fails** on both platforms (exit 101 / exit 1) |
+| Compilation / Tests | **not run** | locally no result; in CI all steps after `Metadata` are **skipped** |
 | Tests | **not done** | no `test` result exists |
 | Code changes | **none** | `git status --short` empty |
 
@@ -361,10 +439,10 @@ Fixed, so a later reading cannot quietly reorder it:
 
 Step 3 is read as a **pair**, and the pair is what carries the meaning:
 
-- same hash, same mtime → the file was not touched
-- same hash, **newer mtime** → the file **was written** and the bytes came back.
-  This is the case the hash cannot see, and it is the one that would matter for
-  a `--locked` guarantee
+- same hash, same mtime → nothing observed changed; **not** proof of no write
+- same hash, **newer mtime** → something touched the file and the bytes came
+  back. The hash cannot see this case, and it is the one that would matter for a
+  `--locked` guarantee
 - different hash → the content changed; the diff says how
 
 **A before/after hash proves the final content is identical. It does not prove
