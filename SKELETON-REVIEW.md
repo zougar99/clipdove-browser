@@ -152,6 +152,46 @@ pub fn fetch_at(
 the name are different inputs with different trust, and separating them makes
 that visible in the signature.
 
+### 1.1.2.1 `fetch_at`'s contract, written down
+
+A function that accepts addresses is only a boundary if its contract says what it
+will not do. A signature alone is not a boundary — `fetch_once` could be called
+from inside it and nothing in the type system would complain.
+
+The contract, as obligations on the implementation:
+
+| must | must not |
+| --- | --- |
+| dial **only** the `SocketAddr` values it was given | resolve anything — no `to_socket_addrs`, no `getaddrinfo` |
+| use `host_for_sni` for SNI and `Host:` **only** | accept a hostname it could look up |
+| fail when the address list is empty | fall back to `fetch_once` when the list "looks wrong" |
+| return the addresses it actually dialled | substitute an address from a different source |
+| take the address and the name as separate inputs | derive one from the other |
+
+The three roles stay distinct and none is inferred from another:
+
+```
+Target                      the site's identity: host string, scheme, port,
+                            the Host: and SNI that must be sent
+        |
+        v
+Validated SocketAddr set    the numbers that were resolved, normalised,
+                            classified, and will be dialled as-is
+        |
+        v
+LocalApproval               a person's consent, bound to ONE Destination
+                            (canonical authority + that set) and consumable once
+```
+
+**How to enforce "must not resolve" beyond a comment:** `fetch_at` takes
+`&[SocketAddr]` and no `&str` that could be a host, which is already true above —
+but the real guard is that `fetch_at` **must not call `Target::parse`**, because
+`Target::parse` is what produces the host string that resolution needs. Keeping
+`fetch_at` behind a `Target` that was parsed once, upstream, makes a second
+resolution awkward rather than forbidden. That is honest: the type system does
+not prevent it, and a test asserting "no resolution happened" needs the listener
+approach from §3.1.4 to be meaningful at all.
+
 **One thing to confirm when the toolchain exists:** `ToSocketAddrs` can return a
 list that changes between calls, and holding `SocketAddr` values is stable —
 that part is certain. What needs measuring is whether any address in a
@@ -249,6 +289,26 @@ an address outside the set is a different destination**, so the approval does
 not apply and the request is refused rather than re-asked silently. This is the
 DNS-rebinding case, and it is handled by the same rule.
 
+### 1.1.3.1 A mixed set is its own decision — see ADR-002
+
+The four questions above assume a set that is uniformly inside or uniformly
+outside. A set with **both** is a separate decision and it was missing:
+
+```
+example.com → 93.184.216.34   public
+            → 127.0.0.1       loopback
+```
+
+Today's code reduces the set to one boolean and then dials **the first address
+that accepts**, in resolver order (`net.rs:241`, `fetcher.rs:287`). The check is a
+set predicate; the connection is a sequence walk. They do not agree about which
+addresses matter, and with an approval in the middle the disagreement becomes
+exploitable.
+
+**ADR-002 records the decision: a mixed set is refused.** Classification is per
+address, the set carries its shape (`AllOutside` / `AllInside` / `Mixed`), and the
+dialog shows the actual addresses rather than only the name.
+
 ### 1.1.4 `Target` and `Destination` are different types with different jobs
 
 The review is right that these were being blurred. Stated separately:
@@ -271,9 +331,28 @@ The dangerous middle is that **something must connect them**: the string in
 `Destination.authority` describes. Keeping them separate does not remove that
 link, it just makes it explicit — and the link is:
 
+```rust
+fn try_from_resolved(
+    target: &Target,
+    resolved: &[SocketAddr],
+) -> Result<Destination, DestinationError>;
 ```
-Destination::from(&Target, resolved: &[SocketAddr]) -> Destination
-```
+
+**Fallible, as the review asked.** The earlier `Destination::from(..)` returning a
+value was wrong for the same reason `from_typed_address` was wrong: a constructor
+that cannot fail cannot refuse. It would have produced a `Destination` for an
+empty set, and an empty set is not a destination.
+
+What it must reject or normalise, and why each is not decoration:
+
+| obligation | why |
+| --- | --- |
+| empty set → `Err` | an approval for nowhere is an approval that matches nothing, or worse, matches anything |
+| de-duplicate addresses | the same address twice is not a stronger destination |
+| deterministic set ordering | comparison is by set, but the stored form must have one representation so two equal destinations are equal *and* look equal |
+| port agreement between `target.port` and every `SocketAddr.port()` | an address for a different port is a different destination; today nothing checks that they agree |
+| `normalise_ip` **before** classification and before identity | `::ffff:127.0.0.1` and `127.0.0.1` must be one destination, and the mapped form must be classified by IPv4 rules |
+| hostname normalisation, specified | lowercase, trailing dot removed, default port written explicitly, IDNA **not** applied (recorded as a limitation, §1.1.5) |
 
 **What this means concretely, so it is not hand-waving:**
 
@@ -723,6 +802,26 @@ proof of total absence of network activity.
 codebase would have. It is also a refactor of the network layer that should not
 be bundled into a security-boundary fix, because a refactor done to make a test
 pass is a refactor nobody reviewed. Track it separately.
+
+**The listener test has to assert four things, not one.** "No connection arrived"
+alone can pass for the wrong reason — a request rejected at parsing would also
+produce zero connections:
+
+| # | assertion | what it rules out |
+| --- | --- | --- |
+| 1 | the local address **reached classification** | the request was not rejected earlier for an unrelated reason |
+| 2 | the request was **refused before connecting** | the refusal came after a socket was opened and closed |
+| 3 | the listener **accepted nothing** | any connection actually happened |
+| 4 | **no fallback path was taken** | the request silently went somewhere else instead of being refused |
+
+Assertion 2 is the one that needs care: "refused before connecting" is only
+provable if the refusal carries a distinct outcome the test can match, not a
+generic failure string. That is a small API requirement on the refusal type and
+it should be part of the patch, not discovered while writing the test.
+
+Assertion 4 is the one that catches the real bug class: a `fetch_at` that falls
+back to `fetch_once` "when something looks wrong" would satisfy 1–3 by refusing,
+and would still be a hole on the path where the fallback succeeds.
 
 ### 3.1.5 What this costs in `app.rs`
 

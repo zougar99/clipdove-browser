@@ -74,6 +74,21 @@ cargo test  --locked                           # 3. tests run
 worked around — dropping `--locked` to get a green tick was rejected earlier and
 stays rejected.
 
+**`metadata --locked` is not a build check.** It proves the lockfile resolves and
+that the manifest agrees with it. It says nothing about whether a single line
+compiles. The order below is the corrected one, and each step proves something
+the previous one did not:
+
+| # | command | proves |
+| --- | --- | --- |
+| 1 | `cargo metadata --format-version 1 --locked` | the lockfile resolves and matches the manifest — **nothing about compiling** |
+| 2 | `cargo check --locked` | the code compiles, with type checking |
+| 3 | `cargo test --locked` | tests build and run |
+| 4 | integration tests on Windows | the state machine and the gate behave the same on the real target |
+
+Step 1 passing while step 2 fails is the normal case for any real code change, and
+it is why the earlier framing of metadata as "the gate" was too strong.
+
 ### 2.3 Windows is a first-class target, not an afterthought
 
 `rustup show` has to list a Windows target, and the acceptance rule is unchanged:
