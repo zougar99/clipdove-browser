@@ -1,0 +1,123 @@
+# Toolchain gate — what is needed before any implementation
+
+**Date:** 2026-12-13 · **Branch:** `arena/274db89f-clipdove-browser`
+**Blocks:** stages 1–6 of `SKELETON-REVIEW.md` §4.1
+
+Implementation is stopped until the checks below actually run. The reason is not
+caution in general: the last two corrections in this project came from claims
+written without a compiler — a "compile error" that compiles, and a `getaddrinfo`
+measurement offered as proof about Rust. Writing 500 lines of Rust against a
+security boundary and a concurrency state machine, unverified, would repeat that
+twice more.
+
+---
+
+## 1. State of this environment
+
+Measured, not assumed:
+
+| check | result |
+| --- | --- |
+| `rustc --version` | **command not found** |
+| `cargo --version` | **command not found** |
+| `rustup show` | **command not found** |
+| `~/.cargo/bin` | does not exist |
+| `/usr/local/rustup` | does not exist |
+| `find / -name rustc -type f` | nothing |
+| `find / -name 'librustc_driver*'` | nothing |
+
+An earlier session note recorded `cargo 1.100.1` present here but dying at
+`rustc -vV`. **That is no longer true** — the binary is gone entirely. The
+earlier note is superseded by this measurement.
+
+Network walls also apply: `static.rust-lang.org`, `static.crates.io`,
+`index.crates.io`, and `files.pythonhosted.org` are unreachable from here, so
+`rustup` cannot bootstrap and `cargo` could not fetch a single crate.
+
+**Conclusion: this environment cannot verify anything in Rust. It is not a
+toolchain problem to solve; it is a place where the work cannot be done.**
+
+---
+
+## 2. What the toolchain has to satisfy
+
+### 2.1 The project's real target
+
+`clipdove-browser` is an `eframe`/`egui` desktop application. It builds on
+**Windows** as the primary target and needs, on Linux, at least:
+
+```
+build-essential pkg-config libxkbcommon-dev libwayland-dev
+libx11-dev libgl1-mesa-dev
+```
+
+A container that can run `cargo test` for this crate needs a display stack's
+development headers, not just a Rust compiler. This is not a pure-logic crate.
+
+### 2.2 The four gates, in order
+
+```sh
+rustc --version
+cargo --version
+rustup show
+```
+
+must all succeed, then:
+
+```sh
+cargo metadata --format-version 1 --locked     # 1. resolution, unchanged lockfile
+cargo check --locked                           # 2. compiles
+cargo test  --locked                           # 3. tests run
+```
+
+`--locked` is non-negotiable and stays. A failure at step 1 is **read**, not
+worked around — dropping `--locked` to get a green tick was rejected earlier and
+stays rejected.
+
+### 2.3 Windows is a first-class target, not an afterthought
+
+`rustup show` has to list a Windows target, and the acceptance rule is unchanged:
+**green on Windows and green on Linux.** A change verified only on Linux is not
+verified, because the project is developed on Windows and the failure modes
+(drive letters, path separators, `cfg(windows)` branches, atomic rename
+semantics) differ.
+
+On Linux, `rustup target add x86_64-pc-windows-gnu` plus
+`cargo check --target x86_64-pc-windows-gnu` catches **compile-time** Windows
+breakage. It does **not** run the tests and does **not** catch behavioural
+differences. It is a partial gate and must be described as one.
+
+---
+
+## 3. What happens when the toolchain exists
+
+The order in `SKELETON-REVIEW.md` §4.1 stands, unmodified. Restated so there is
+no ambiguity about what "implementation" means:
+
+1. **Re-read the skeleton against the call sites first.** Two of the numbers in
+   that document were read in a session whose repository state can no longer be
+   confirmed from here. `app.rs:720`, `app.rs:3540`, `fetcher.rs:97`,
+   `page.rs:203`, `prefs.rs:283` — confirm each line still says what the document
+   claims before editing. **Line numbers drift; the design should not have to.**
+2. Stages 1+2 as one atomic commit; stages 3–6 in order.
+3. Nothing is pushed until `cargo test --locked` is green on both platforms.
+4. The eight acceptance criteria in ADR-001 §4 and the four claims in
+   `SKELETON-REVIEW.md` §4.2 are the definition of done — as **executed** tests,
+   not as assertions in a document.
+
+---
+
+## 4. What cannot be done here, stated plainly
+
+- I cannot compile. I cannot run a test. I cannot produce the `Cargo.lock` diff
+  that is priority 1 of this phase.
+- Therefore **I cannot write the patch and call it verified**, and I will not.
+- Documents produced in this phase (`ADR-001`, `SKELETON-REVIEW`, this file) are
+  **design and measurements of source text**. They are not evidence that the
+  program compiles, passes, or is safe. Several of their own claims have already
+  had to be withdrawn for exactly that reason.
+
+Session memory records `HEAD = 60f9316`. **That is a claim from the assistant,
+not something the user has independently confirmed**, and this document does not
+ask anyone to treat it as verified. `git log -1` on the user's own machine is the
+authority.

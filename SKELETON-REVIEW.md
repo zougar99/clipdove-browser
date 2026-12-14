@@ -80,6 +80,118 @@ Why the resolved addresses are part of the identity:
 `Destination` must implement `PartialEq` over all three fields. Comparing
 authority alone is the bug this section exists to prevent.
 
+### 1.1.2 The four questions, answered from `Target::parse`
+
+The review asked four specific things. Every answer below comes from reading
+`net.rs:301-331`, not from preference.
+
+**Q1 — are `addresses` ordered or compared as a set?**
+
+**Checked as a set, and the connection is restricted to the set.** Order cannot
+be part of the identity: `to_socket_addrs` returns whatever the resolver ordered,
+and two lookups of the same name may order them differently. Comparing vectors
+would make the same destination occasionally compare unequal, which fails
+`Destination` matching for no security reason.
+
+But the set is not only for comparison — it must also **bound the connection**:
+
+```rust
+let admitted: HashSet<IpAddr> = approved.addresses.iter().copied().collect();
+// and at connect time:
+for sa in sockaddrs {
+    if !admitted.contains(&sa.ip()) { continue; }   // never dial outside the set
+    ...
+}
+```
+
+This is the review's sentence *"the approval must not allow connecting to an
+address that was not among the ones verified"*, and it is a real gap in the
+current code: `net.rs:206` collects `sockaddrs`, `net.rs:210` checks them, and
+`net.rs:241` then loops over **the same vector** — correct. But once approval is
+stored across a UI round-trip, the second resolution is a *new* `sockaddrs`, and
+the connection must be filtered by the approved set, not by what the second
+lookup says.
+
+**Q2 — is IPv4-mapped IPv6 printed to the same representation?**
+
+**No, and there is no printing. That is the problem.**
+
+`net.rs:217-228` converts `SocketAddr::V4` to a dotted string and calls
+`blocked_number`, which parses it with `safety::Ipv4::parse`. `SocketAddr::V6`
+matches `None` and is **dropped from the list entirely** — so the check has no
+opinion about it rather than a permissive one. `::ffff:127.0.0.1` therefore never
+reaches any IPv4 rule.
+
+Two consequences for `Destination`:
+
+- it must store `std::net::IpAddr`, not text, so mapped addresses are a real
+  variant and not a string that needs re-parsing;
+- classification must **unwrap** `::ffff:a.b.c.d` to IPv4 before applying the
+  IPv4 ranges, and the *unwrapped* form is what belongs in the set. Two spellings
+  of one address must not be two destinations.
+
+Rather than trust "these two representations are equal", normalise once:
+
+```rust
+fn normalise(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => IpAddr::V4(v4),   // ::ffff:127.0.0.1 -> 127.0.0.1
+            None => ip,
+        },
+        v4 => v4,
+    }
+}
+```
+
+and store only normalised addresses. Then set membership is exact and the mapped
+question cannot be got wrong at a call site.
+
+**Q3 — does `authority` keep the original hostname or a canonical form?**
+
+**Canonical, because `Target::parse` does not canonicalise anything and the
+identity would otherwise be spoofable.**
+
+`net.rs:301-331` does exactly three things to the host: `url.trim()`, lowercases
+the *scheme* only, and strips `user:pass@`. The host is stored **verbatim** —
+`host.to_string()` at `net.rs:322` and `:324`. So today:
+
+- `HTTP://Example.COM/` and `http://example.com/` produce different `host` values;
+- `0127.0.0.1`, `0x7f.1` and `127.0.0.1` are three different strings;
+- a trailing dot (`example.com.`) is a fourth.
+
+If `Destination.authority` were the verbatim host, then as soon as an approval is
+compared across a round-trip, a differently-spelled spelling of the **same** host
+is a different destination — and worse, the reverse direction is the dangerous
+one: if any layer later normalises more aggressively than the comparison did, an
+approval given for one spelling could match a request for another.
+
+So `authority` is built from a **normalised** form: lowercase host, trailing dot
+removed, IPv4 literals in canonical dotted-quad, IPv6 literals in their
+compressed form, default port written explicitly. Store the canonical string, and
+compare canonical strings.
+
+**Q4 — is the approval bound to one address or to all verified addresses?**
+
+**All of them, as a set.** Binding to one address would be wrong in the common
+case: a name resolving to four addresses would need four approvals for one
+destination, and the person approved "this site", not "the third A record".
+
+Binding to the set has the property that matters: **a later resolution returning
+an address outside the set is a different destination**, so the approval does
+not apply and the request is refused rather than re-asked silently. This is the
+DNS-rebinding case, and it is handled by the same rule.
+
+### 1.1.3 What this section does not fix
+
+`Target::parse`'s lack of normalisation is a **pre-existing** issue, larger than
+this ADR. `Destination` can normalise for its own comparison without `Target`
+being fixed, but a request must ultimately be dialled through `Target`, and the
+two must agree about what host they are talking to. Making `Target::parse`
+canonicalise is a separate change and should be tracked, not smuggled into this
+patch. If it is not done, `Destination` is correct but `Target` still holds a
+verbatim string — an inconsistency to raise, not to paper over.
+
 ### 1.2 The approval is not copyable — this answers the warning
 
 The review raised: *"just passing a copyable `RequestContext` does not guarantee
@@ -433,7 +545,35 @@ This also gives the answer to ADR-001 §5.1.3 ("in-flight local request is
 cancelled when permission is withdrawn"): a pending approval *is* an in-flight
 request, and it is cancelled by the same removal.
 
-### 3.1.3 What this costs in `app.rs`
+### 3.1.3 The test the review asked for is an integration test
+
+Agreed, and the step list is the specification. It cannot be a unit test because
+every step is a UI event:
+
+| # | step | what it proves |
+| --- | --- | --- |
+| 1 | open a tab | baseline |
+| 2 | start a request to a local address | the pending state is created |
+| 3 | a pending approval exists | the dialog path was taken, not silently denied |
+| 4 | **close the tab before approving** | the pending entry is owned by the tab |
+| 5 | deliver the old approval | approval arrives for a request that is gone |
+| 6 | **the request did not execute; the approval was refused** | removal wins over a late approval |
+
+And the same six for **switching tabs** and for **cancelling the request**.
+
+**What makes this hard to write:** it needs no live server. Step 5 is the whole
+test, and it can be driven by constructing the pending entry and the stale
+approval directly, then dispatching. That is still an integration test — it
+exercises `app.rs`'s state, not one function — but it does not need a network,
+which means it can run in CI.
+
+**What must not be done:** asserting step 6 by checking a flag. The claim is
+"the request did not execute", and the only honest proof is that **no connection
+was attempted**. If `admit` is the last thing before the socket, the test can
+assert that dispatch was never reached; if it is not, the test is asserting
+something weaker than it says.
+
+### 3.1.4 What this costs in `app.rs`
 
 `app.rs` is 3852 lines (S-06). This adds a state field, a match arm in the render
 path, and removal points on cancel/navigate/close. It is small code in a large
