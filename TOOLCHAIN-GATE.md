@@ -121,11 +121,15 @@ rustc --version
 cargo --version
 rustup show
 git status --short Cargo.lock          # BEFORE - evidence, not an echo
+git rev-parse HEAD                     # BEFORE - the state status is relative to
+git hash-object Cargo.lock             # BEFORE - content, not a diff against HEAD
 cargo metadata --format-version 1 --locked \
   > metadata.json 2> metadata.stderr.txt
 metadata_exit=$?
 echo "metadata exit=$metadata_exit"
-git status --short Cargo.lock
+git status --short Cargo.lock          # AFTER
+git rev-parse HEAD                     # AFTER - must equal the BEFORE value
+git hash-object Cargo.lock             # AFTER - must equal the BEFORE value
 git diff -- Cargo.lock
 ```
 
@@ -155,12 +159,16 @@ git status --short
 rustc --version
 cargo --version
 rustup show
-git status --short Cargo.lock          # BEFORE - evidence, not an echo
+git status --short Cargo.lock          # BEFORE
+git rev-parse HEAD                     # BEFORE
+git hash-object Cargo.lock             # BEFORE
 cargo metadata --format-version 1 --locked > metadata.json 2> metadata.stderr.txt
 $metadataExit = $LASTEXITCODE
 "metadata exit=$metadataExit"
 Get-Item metadata.json, metadata.stderr.txt | Select-Object Name, Length
-git status --short Cargo.lock
+git status --short Cargo.lock          # AFTER
+git rev-parse HEAD                     # AFTER - must equal BEFORE
+git hash-object Cargo.lock             # AFTER - must equal BEFORE
 git diff -- Cargo.lock
 ```
 
@@ -237,6 +245,36 @@ step, not an echo of `git status --short`. A tree that was already dirty produce
 a diff that has nothing to do with this command, and the pre-check is the only
 thing that distinguishes the two.
 
+**`git status --short` alone is not enough, and this is the sharper version of the
+same point.** Two reasons, both real:
+
+1. **`status` compares against `HEAD`, and it does not say which `HEAD`.** A file
+   can be "clean" against a `HEAD` that is not the commit anyone is discussing.
+   Recording `git rev-parse HEAD` before and after makes the comparison
+   self-describing instead of implicit.
+2. **`status` is a diff, and a diff hides a change that was committed.** If
+   `Cargo.lock` differs from what a previous run saw, but matches `HEAD`, `status`
+   reports nothing. The content is still different from the file that was
+   analysed an hour ago.
+
+So the pre-state is captured three ways, because each answers a different
+question:
+
+| command | question |
+| --- | --- |
+| `git rev-parse HEAD` | which commit is `status` comparing against |
+| `git status --short Cargo.lock` | does the working file differ from that commit |
+| `git hash-object Cargo.lock` | **what the file contains right now**, independent of any commit |
+
+`git hash-object` is the one that survives every confusing case: a checkout, a
+stash, a commit, a reset all change `HEAD` or `status` output, but the blob hash
+changes only if the bytes did. Comparing the hash before and after is the only
+check that answers "did this command change this file" without qualifications.
+
+If `HEAD` moved between the two readings, **that is a finding in itself** and it
+must be explained before the lockfile evidence is read at all — something ran
+during the measurement.
+
 **What a changed lockfile under a successful `--locked` would mean is a question
 for the evidence, not for this paragraph.** Candidates — a Cargo behaviour change
 across versions, a `Cargo.lock` written by a different resolver, an unrelated
@@ -270,6 +308,21 @@ this one is right and the other is stale.
 | Compilation | **not done** | no `check` result exists |
 | Tests | **not done** | no `test` result exists |
 | Code changes | **none** | `git status --short` empty |
+
+### 0.7.0 The order the evidence is read in
+
+Fixed, so a later reading cannot quietly reorder it:
+
+1. `HEAD` **before** the run.
+2. `git status --short Cargo.lock` **before** the run.
+3. `metadata` exit code, and the size of both output files.
+4. JSON validity, and that `packages` is present **and an array**.
+5. `git status --short Cargo.lock` **after**, plus the diff.
+
+**No verdict on the lockfile from the exit code alone, and none from the diff
+alone.** Either one on its own is a fact about one file at one moment; the
+question is whether *this command* changed *this file*, and that needs the
+before/after pair.
 
 **Design is frozen until new evidence arrives.** The standing rule: ADR-001 and
 ADR-002 are not reopened without new evidence or an explicit change in
