@@ -1,7 +1,8 @@
 # Toolchain gate — what is needed before any implementation
 
-**Status: BLOCKED / HARD STOP · Phase decision: HOLD · Date:** 2026-12-13
-**Branch:** `arena/274db89f-clipdove-browser`
+**Status: BLOCKED / HOLD · Date:** 2026-12-13
+**Branch:** `arena/274db89f-clipdove-browser` · **HEAD:** `865166f`
+*(the HEAD figure is an assistant claim, not independently confirmed)*
 **Blocks:** stages 1–6 of `SKELETON-REVIEW.md` §4.1
 
 Implementation is stopped until the checks below actually run. The reason is not
@@ -160,6 +161,35 @@ Get-Item metadata.json, metadata.stderr.txt | Select-Object Name, Length
 git status --short Cargo.lock
 git diff -- Cargo.lock
 ```
+
+**A non-empty `metadata.json` with exit 0 does not prove the file is JSON.**
+`>` redirects stdout; it does not check that what arrived is valid. A partial
+write, a truncated pipe, or a warning printed to the wrong stream all produce a
+file with bytes in it that no parser will accept. So the next check is separate
+and comes before reading any content:
+
+```powershell
+try {
+    $meta = Get-Content metadata.json -Raw | ConvertFrom-Json
+    "json ok - packages: $($meta.packages.Count)"
+} catch {
+    "json INVALID - read metadata.stderr.txt"
+}
+```
+
+Four things must hold before the JSON means anything, and each answers a
+different question:
+
+| check | question it answers |
+| --- | --- |
+| exit code is 0 | the command ran and reported success |
+| `metadata.stderr.txt` is empty (or explained) | nothing was reported alongside |
+| the file parses as JSON | the bytes are a complete document |
+| `git diff -- Cargo.lock` is understood | resolution did **not** rewrite the lockfile |
+
+The fourth is not a formality. If `metadata` succeeds **and** `Cargo.lock`
+changes, the lockfile did not agree with the manifest, and the diff is the
+finding — not a side effect.
 
 Three details that are not style:
 
