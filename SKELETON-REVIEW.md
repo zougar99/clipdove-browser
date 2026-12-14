@@ -80,37 +80,104 @@ Why the resolved addresses are part of the identity:
 `Destination` must implement `PartialEq` over all three fields. Comparing
 authority alone is the bug this section exists to prevent.
 
-### 1.1.2 The four questions, answered from `Target::parse`
+### 1.1.2 Resolution happens once, before the approval — not twice
+
+An earlier draft said the approved set should be used to **filter a second
+resolution**. That was defensible and it is the wrong design. Corrected:
+
+```
+resolve once
+     |
+     v
+classify every address (normalised)
+     |
+     v
+store the validated SocketAddr set
+     |
+     v
+pending approval
+     |
+     v
+approve
+     |
+     v
+connect to THE SAME SocketAddr values
+```
+
+**No second lookup after an approval exists.** Filtering a fresh answer is a
+fallback for a design that already re-resolved; the design should not re-resolve
+at all.
+
+Why this is stronger, in the terms that matter:
+
+- **Rebinding between approval and connection becomes impossible**, not merely
+  detectable. There is no new answer to disagree with the old one.
+- **What the person saw is what is dialled.** The addresses that were classified
+  and shown are the addresses in the connect loop, by identity, not by
+  re-derivation.
+- **It removes the class of bug where filtering and resolution disagree** —
+  including the current code's own shape, where `net.rs:206` resolves and
+  `net.rs:241` loops the same vector (correct today, fragile the moment a UI
+  round-trip is inserted between them).
+
+**This is compatible with TLS, and it was checked rather than assumed.** `SNI`
+does not come from the resolved address: `net.rs:272` builds
+`ServerName::try_from(target.host.clone())` from the **host string**. So the
+socket can be opened at a stored `SocketAddr` while the handshake still names the
+host. Certificate validation is unaffected.
+
+**What this changes in the current code:** today `sockaddrs` is local to
+`fetch_once` and the approval does not exist yet. With a pending approval, the
+validated set must **outlive** `fetch_once` — it becomes part of the pending
+entry and is moved into the dispatch. That is the structural change, and it is
+larger than "add an enum": `net.rs` must accept addresses rather than resolve
+them.
+
+```rust
+/// Resolve and classify. The only place a name becomes addresses.
+pub fn resolve_validated(
+    host: &str,
+    port: u16,
+) -> Result<Vec<std::net::SocketAddr>, Refusal>
+
+/// Dial exactly these. Never resolves, never substitutes.
+pub fn fetch_at(
+    addresses: &[std::net::SocketAddr],
+    host_for_sni: &str,
+    /* ... */
+) -> Result<FetchOutcome, Refusal>
+```
+
+`fetch_at` taking `host_for_sni` separately is the whole point: the address and
+the name are different inputs with different trust, and separating them makes
+that visible in the signature.
+
+**One thing to confirm when the toolchain exists:** `ToSocketAddrs` can return a
+list that changes between calls, and holding `SocketAddr` values is stable —
+that part is certain. What needs measuring is whether any address in a
+multi-answer set is *stale* by the time a person answers a dialog (a minute is
+enough for a CDN to rotate). The consequence is a failed connection and a retry,
+not a security failure, but it should be a known cost, not a surprise.
+
+### 1.1.3 The four questions, answered from `Target::parse`
 
 The review asked four specific things. Every answer below comes from reading
 `net.rs:301-331`, not from preference.
 
 **Q1 — are `addresses` ordered or compared as a set?**
 
-**Checked as a set, and the connection is restricted to the set.** Order cannot
-be part of the identity: `to_socket_addrs` returns whatever the resolver ordered,
-and two lookups of the same name may order them differently. Comparing vectors
-would make the same destination occasionally compare unequal, which fails
-`Destination` matching for no security reason.
+**Compared as a set. And there is no second set to filter — see 1.1.2.**
 
-But the set is not only for comparison — it must also **bound the connection**:
+Order cannot be part of the identity: `to_socket_addrs` returns whatever the
+resolver ordered, and two lookups of the same name may order them differently.
+Comparing vectors would make the same destination occasionally compare unequal,
+which fails `Destination` matching for no security reason. So: `HashSet<IpAddr>`,
+normalised, order-free.
 
-```rust
-let admitted: HashSet<IpAddr> = approved.addresses.iter().copied().collect();
-// and at connect time:
-for sa in sockaddrs {
-    if !admitted.contains(&sa.ip()) { continue; }   // never dial outside the set
-    ...
-}
-```
-
-This is the review's sentence *"the approval must not allow connecting to an
-address that was not among the ones verified"*, and it is a real gap in the
-current code: `net.rs:206` collects `sockaddrs`, `net.rs:210` checks them, and
-`net.rs:241` then loops over **the same vector** — correct. But once approval is
-stored across a UI round-trip, the second resolution is a *new* `sockaddrs`, and
-the connection must be filtered by the approved set, not by what the second
-lookup says.
+The stronger half is not filtering but **not re-resolving**: the validated
+`SocketAddr` list is stored in the pending entry and dialled as-is after the
+approval (1.1.2). Filtering a fresh answer would be the fallback; keeping the
+original answer is the design.
 
 **Q2 — is IPv4-mapped IPv6 printed to the same representation?**
 
@@ -182,7 +249,52 @@ an address outside the set is a different destination**, so the approval does
 not apply and the request is refused rather than re-asked silently. This is the
 DNS-rebinding case, and it is handled by the same rule.
 
-### 1.1.3 What this section does not fix
+### 1.1.4 `Target` and `Destination` are different types with different jobs
+
+The review is right that these were being blurred. Stated separately:
+
+| | `Target` | `Destination` |
+| --- | --- | --- |
+| **is** | the current representation of an address, as parsed | an independent, normalised security identity |
+| **holds** | `host: String` **verbatim**, `port`, path, `tls` | canonical authority, canonical port, normalised address **set** |
+| **used for** | building the request, `Host:` header, SNI, routing | deciding whether an approval applies |
+| **normalises?** | **no** — `trim`, lowercase scheme, strip `user:pass@` | **yes** — by construction |
+| **trust** | low: it is what the person or page typed | high: it is what was verified |
+
+**They are not merged and one does not replace the other.** `Target` can stay
+verbatim, because it has to reproduce what was asked for — the `Host:` header
+must be the host the site expects. `Destination` cannot stay verbatim, because
+it is compared.
+
+The dangerous middle is that **something must connect them**: the string in
+`Target.host` eventually has to be identified as the same thing that
+`Destination.authority` describes. Keeping them separate does not remove that
+link, it just makes it explicit — and the link is:
+
+```
+Destination::from(&Target, resolved: &[SocketAddr]) -> Destination
+```
+
+**What this means concretely, so it is not hand-waving:**
+
+- **canonical hostname** — lowercase, trailing dot removed, IDNA is *not* touched
+  (out of scope; a non-ASCII host is passed through unchanged and that is a known
+  limitation to record, not to fix here);
+- **port** — always explicit, never inferred, never `None` meaning "default";
+- **IPv4 literal** — canonical dotted-quad, so `0x7f.1` and `0127.0.0.1` become
+  `127.0.0.1`;
+- **IPv6 literal** — compressed lowercase (`::1`, not `0:0:0:0:0:0:0:1`);
+- **resolved addresses** — normalised (§1.1.3 Q2), stored as a set, and **not**
+  used to spell the authority. The authority describes the *name*; the set
+  describes *where it went*. Mixing them would make a certificate check and an
+  approval check read the same value for different reasons.
+
+**Do not fix `Target::parse` in this patch.** It is a separate change with its
+own risk: normalising `Target.host` changes the `Host:` header sent to sites, and
+that is a protocol-visible change. `Destination` normalises for its own
+comparison, and the mismatch is recorded in 1.1.5 rather than papered over.
+
+### 1.1.5 What this section does not fix
 
 `Target::parse`'s lack of normalisation is a **pre-existing** issue, larger than
 this ADR. `Destination` can normalise for its own comparison without `Target`
@@ -569,11 +681,50 @@ which means it can run in CI.
 
 **What must not be done:** asserting step 6 by checking a flag. The claim is
 "the request did not execute", and the only honest proof is that **no connection
-was attempted**. If `admit` is the last thing before the socket, the test can
-assert that dispatch was never reached; if it is not, the test is asserting
-something weaker than it says.
+was attempted**.
 
-### 3.1.4 What this costs in `app.rs`
+### 3.1.4 Proving "zero connection attempts" needs a seam that does not exist
+
+Checked, not assumed:
+
+```
+grep -rn connect_timeout src/
+  src/fetcher.rs:287:  TcpStream::connect_timeout(sa, timeout)
+  src/net.rs:241:      TcpStream::connect_timeout(&sa, timeout)
+```
+
+Two direct calls to the real socket API. `grep -n "trait \|Box<dyn" src/net.rs
+src/fetcher.rs` finds **nothing**. There is no transport abstraction, no
+injection point, no test double anywhere in the network layer.
+
+So "count the connection attempts" is **not a test that can be written today.**
+Something has to be introduced to count them, and the options are not
+equivalent:
+
+| option | what it proves | cost |
+| --- | --- | --- |
+| a `Counter` incremented before `connect_timeout` | the code reached the connect site | trivial, but a flag by another name — it proves the branch was taken, not that a syscall was not made |
+| a `Transport` trait with a test double | no socket call was made, because the double was used instead | real seam, but it touches both call sites and every caller |
+| a real listener on `127.0.0.1:0` counting accepted connections | **no connection arrived**, from the OS's point of view | needs a port and a thread; proves the strongest claim |
+
+**Recommendation: the listener.** It is the only one of the three that proves
+what the review asked for — that no connection occurred — without first
+restructuring the network layer. It works because the test controls the address:
+the pending request points at `127.0.0.1:<port the test chose>`, the tab closes,
+the stale approval is delivered, and the test asserts `accept()` was never called
+and the counter stayed zero.
+
+It does have a limit that must be stated: it proves **no connection to that
+listener**, not "no syscall anywhere". A request dispatched to a different
+address would not be seen. It is a strong test of the intended property and not a
+proof of total absence of network activity.
+
+**A `Transport` trait is the better long-term answer** and it is what a serious
+codebase would have. It is also a refactor of the network layer that should not
+be bundled into a security-boundary fix, because a refactor done to make a test
+pass is a refactor nobody reviewed. Track it separately.
+
+### 3.1.5 What this costs in `app.rs`
 
 `app.rs` is 3852 lines (S-06). This adds a state field, a match arm in the render
 path, and removal points on cancel/navigate/close. It is small code in a large
@@ -646,6 +797,28 @@ caller-by-caller and **kept as a classifier** rather than deleted (§2.8).
 **This document is now the design. The implementation must follow it, not
 re-interpret it.** If the code disagrees with a section here, that is a decision
 to be raised, not silently resolved in the patch.
+
+## 4.4 Two things the one-resolution decision changes about the plan
+
+**1. The patch is larger than stage 2 implied.** `fetch_once` owns resolution,
+classification and connection in one function (`net.rs:199-288`). Keeping the
+validated set across a UI round-trip means `net.rs` must grow a `fetch_at` that
+accepts addresses and never resolves. That is a change to the network layer's
+shape, not a new enum beside the old one. Stages 1+2 stay atomic; the estimate
+of their size goes up.
+
+**2. `Cargo.toml` has no `rust-version`.** It declares `edition = "2021"` (line 4)
+and nothing else. So "does this compile on the project's MSRV" has **no answer
+today** — there is no MSRV to check against. `Ipv6Addr::to_ipv4_mapped` is stable
+and old, so the example in §1.1.3 is very unlikely to be the problem; but
+`rustls::pki_types::ServerName`, `builder_with_provider` and `aws_lc_rs` are
+recent APIs in this codebase's dependencies, and without a declared floor nobody
+can say what the floor is.
+
+**This is a real gap and it is separate from the security work.** Pinning a
+`rust-version` is a one-line change that decides what the project supports, and
+it cannot be done by guessing. It should be recorded as its own item — and it is
+exactly the kind of thing the toolchain gate would settle in a minute.
 
 ## 5. What this document does not establish
 
