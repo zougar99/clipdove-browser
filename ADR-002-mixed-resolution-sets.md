@@ -1,6 +1,6 @@
 # ADR-002: A mixed resolution set is denied, not approved
 
-**Status:** Proposed — **decision required before the patch** · **Date:** 2026-12-13
+**Status:** **Accepted — Option C** · **Date:** 2026-12-13 · **Decision date:** 2026-12-13
 **Depends on:** ADR-001, `SKELETON-REVIEW.md` §1.1.2
 **Blocks:** the `Destination` / approval identity in stages 1–2
 
@@ -90,7 +90,9 @@ Approve, then connect only to the inside ones; drop the public ones.
   loopback access **by a person who thinks they are opening a website.** This is
   the worst option and it must be named so nobody proposes it as a compromise.
 
-### Option C — deny the set, tell the person what was seen (recommended)
+### Option C — deny the set, tell the person what was seen (**accepted**)
+
+*Selected over A and B. The normative rule is §3.1 below.*
 
 A set containing both inside and outside addresses is **refused**. The refusal
 names the addresses:
@@ -106,9 +108,63 @@ names the addresses:
   address for one name stops working. That is a real cost and it is the cost of
   not being spoofable.
 
-**Recommendation: Option C.** It is the only one where the confirmation's meaning
+**Decision: Option C.** It is the only one where the confirmation's meaning
 survives. Options A and B both require a dialog that says something the person
 cannot reasonably evaluate, and B grants the attacker exactly what they wanted.
+
+**This is a product decision, taken knowingly.** Option C disables some
+split-horizon and internal-network configurations. That cost is accepted and
+stated here rather than discovered later as a regression report.
+
+### 3.1 The normative rule
+
+> **Mixed DNS Resolution Policy**
+>
+> If a hostname resolves to a set containing both public and local/private
+> addresses, the entire destination is rejected.
+>
+> No address from that set may be connected to.
+>
+> The browser must not:
+>
+> - silently discard local addresses and connect to public ones;
+> - silently discard public addresses and connect to local ones;
+> - ask for approval to authorize the mixed set;
+> - retry through `fetch_once` or another less restrictive path.
+>
+> The user receives an explicit error explaining that DNS returned a mixture of
+> public and local addresses.
+>
+> A new request may perform a fresh resolution, but the rejected resolution set
+> must never be reused.
+
+### 3.2 Two things the rule requires that are easy to read past
+
+**1. Classification happens on the whole set before any connection.** Not
+"check an address, connect, then discover the next one is local". The set is
+classified as a set; only then does a decision exist at all. The current code
+already resolves the whole set first (`net.rs:206`), and that property must be
+preserved — it is the difference between a policy and a race.
+
+**2. A refusal is never a retry trigger.** Any failure in `fetch_at` or in set
+validation stays a refusal. It must not return to a path that resolves again and
+tries once more, because that path is exactly the "less restrictive" exit the
+rule forbids.
+
+### 3.3 Mixed is refused silently-but-explicitly; AllLocal may still ask
+
+These are different cases and must not be collapsed:
+
+| set shape | what happens |
+| --- | --- |
+| `Mixed` | **refused, no dialog.** The approval would have no honest destination to describe, so there is nothing to ask about. |
+| `AllInside` | follows the normal approval path (ADR-001 §5.1.1) — a dialog naming the address |
+| `AllOutside` | proceeds normally, no dialog |
+
+The reason a mixed set is refused rather than asked about is worth stating:
+**a confirmation has to name a destination the person can picture.** "This name
+points at both `93.184.216.34` and `127.0.0.1`" is not a destination, it is a
+report of an anomaly. Asking permission for it would teach people to accept it.
 
 ---
 
@@ -173,6 +229,12 @@ rather than leaving it to be recomputed at the call site.
    (`Destination::try_from_resolved` returns `Err`).
 6. After an approval of a uniform set, the connect loop dials only the validated
    addresses, in one pass, with no resolution.
+7. The rejected set is **not reused**: a subsequent request performs a fresh
+   resolution rather than retrying the refused addresses.
+8. A failed `fetch_at` returns a refusal and does **not** re-enter a resolving
+   path — asserted by the connection counter staying at zero (§3.2 rule 2).
+9. A mixed set produces **no approval prompt at all**, as distinct from a prompt
+   that is then refused.
 
 Tests 1–3 cannot pass on today's code and are the definition of done for this
 decision.

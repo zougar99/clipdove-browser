@@ -379,6 +379,20 @@ checkbox added while fixing a trust boundary.
 This also means the first version cannot be made more convenient by widening the
 approval. Convenience is the pressure that produces standing grants.
 
+## 5.2 Amended by ADR-002
+
+One case in §2.4 was underspecified here and is now decided: a resolution set
+containing **both** public and local addresses is **refused entirely**, with no
+approval prompt. See `ADR-002-mixed-resolution-sets.md`.
+
+§2.4 says "IPv4 and IPv6 must be checked by the same predicate, applied to the
+resolved addresses". ADR-002 adds that the result is not a boolean over the set
+but a **shape** — `AllOutside` / `AllInside` / `Mixed` — because a boolean is
+exactly what lost this distinction the first time.
+
+Nothing else in ADR-001 changes. §5.1.1's `UserNavigation` still asks; it just
+cannot be reached by a mixed set.
+
 ## 6. What is still genuinely open
 
 Two things, both smaller than the decisions above, neither blocking:

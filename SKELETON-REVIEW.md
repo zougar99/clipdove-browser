@@ -305,9 +305,18 @@ set predicate; the connection is a sequence walk. They do not agree about which
 addresses matter, and with an approval in the middle the disagreement becomes
 exploitable.
 
-**ADR-002 records the decision: a mixed set is refused.** Classification is per
-address, the set carries its shape (`AllOutside` / `AllInside` / `Mixed`), and the
-dialog shows the actual addresses rather than only the name.
+**ADR-002 is accepted: a mixed set is refused.** Classification is per address,
+the set carries its shape (`AllOutside` / `AllInside` / `Mixed`), and the dialog
+shows the actual addresses rather than only the name.
+
+Two of ADR-002's requirements land on this document's design:
+
+- **shape, not a boolean.** `Destination` carries `SetShape`, so "mixed" is a
+  value the approval logic matches on rather than something recomputed at a call
+  site and lost.
+- **cleanly separated paths.** `fetch_at` refusing must not re-enter a resolving
+  path. The only resolution point is `resolve_validated` (§1.1.2), called **once
+  per request**; `fetch_at` cannot reach it.
 
 ### 1.1.4 `Target` and `Destination` are different types with different jobs
 
