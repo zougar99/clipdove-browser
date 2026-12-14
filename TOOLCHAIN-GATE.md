@@ -76,6 +76,103 @@ a working compiler from those are recorded in the session as dead ends
 `librustc_driver`**; the npm packages carry no usable Linux `rustc`). Not
 retried.
 
+## 0.5 What these results establish, and what they do not
+
+The distinction matters and it is easy to lose:
+
+**Established:**
+
+- `rustc`, `cargo` and `rustup` are **absent from this environment**, by six
+  commands returning 127 and by a filesystem search that found nothing.
+- `cargo metadata --format-version 1 --locked` **did not run**, because the
+  binary was not there. It was not a failed resolution; it was a failed
+  invocation.
+- No `cargo check` and no `cargo test` has ever produced a result here.
+
+**Not established — and must not be inferred:**
+
+| question | status |
+| --- | --- |
+| Is `Cargo.lock` correct? | **open.** Nothing was checked. |
+| Is `Cargo.lock` broken? | **open.** Nothing was checked. |
+| Does the project compile? | **no evidence either way** |
+| Do the tests pass? | **no evidence either way** |
+| Is the root-name mismatch (`browserworks-app` vs `clipdove-browser`) a cause? | **still unproven** — the user's standing rule |
+
+**The scope of this result is the environment, not the project.** It shows that
+*this* execution environment is blocked. It is **not** evidence that the project
+cannot be built, on Windows or anywhere else. A blocked environment says
+everything about the environment and nothing about the code.
+
+## 0.6 The commands to run where Rust is installed
+
+The exact sequence, with the exit code captured — `metadata`'s status decides
+which file is worth reading:
+
+```sh
+git clone --branch arena/274db89f-clipdove-browser \
+  --single-branch https://github.com/zougar99/clipdove-browser
+cd clipdove-browser
+git rev-parse HEAD
+git status --short
+rustc --version
+cargo --version
+rustup show
+cargo metadata --format-version 1 --locked \
+  > metadata.json 2> metadata.stderr.txt
+metadata_exit=$?
+echo "metadata exit=$metadata_exit"
+git status --short Cargo.lock
+git diff -- Cargo.lock
+```
+
+Two notes on the sequence itself:
+
+- **`metadata_exit` is read from `$?` immediately**, on the same line boundary,
+  before anything else runs. On PowerShell this is `$LASTEXITCODE` captured the
+  same way — and never with `2>&1`, which changes what is being measured.
+- **The clone is `--single-branch` on the working branch**, so `git rev-parse
+  HEAD` reports the commit that was actually analysed rather than `main`.
+
+If `metadata_exit=0` the JSON is worth reading. **If it is non-zero, read
+`metadata.stderr.txt` before concluding anything** — a non-zero exit is not a
+verdict about the lockfile until the message says which failure it was.
+
+## 0.7 Phase status — the single authority
+
+Anything not in this table is not agreed. If another document disagrees with it,
+this one is right and the other is stale.
+
+| item | status | evidence |
+| --- | --- | --- |
+| ADR-001 local network access | **Accepted** | four decisions, §5.1 |
+| ADR-002 mixed resolution sets | **Accepted — Option C** | normative rule, §3.1 |
+| `SKELETON-REVIEW.md` | **Stable** | design agreed; no code written from it |
+| `TOOLCHAIN-GATE` | **BLOCKED / HARD STOP** | six commands, six 127 |
+| `Cargo.lock` validation | **not done** | `metadata` never ran |
+| Compilation | **not done** | no `check` result exists |
+| Tests | **not done** | no `test` result exists |
+| Code changes | **none** | `git status --short` empty |
+
+**Design is frozen until new evidence arrives.** The standing rule: ADR-001 and
+ADR-002 are not reopened without new evidence or an explicit change in
+requirements. Neither has been reopened since acceptance.
+
+**One step is outstanding, and it is not mine to take:** `metadata.json`,
+`metadata.stderr.txt`, and `git diff -- Cargo.lock` from a machine with a working
+Rust toolchain. Nothing in the code changes until the dependency graph and the
+lockfile can be checked.
+
+### 0.7.1 A note on `HEAD`
+
+This session reports `HEAD = a026fee` (`a026feec213caa711fdadbca315b4a33ec1782b7`)
+on `arena/274db89f-clipdove-browser`, with a clean tree and a **shallow** clone.
+
+That is a claim from the assistant about a workspace the user cannot see. **It is
+not independently confirmed**, and it should not be treated as verified. `git
+rev-parse HEAD` on the user's own clone is the authority; the sequence in §0.6
+prints it as its third command for exactly that reason.
+
 ## 1. State of this environment
 
 Measured, not assumed:
