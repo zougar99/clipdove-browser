@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<!-- WER Shield: one screen. What this page is for is answering "what is
+     happening on this tab" in a glance, and saying plainly what the shield
+     does not do. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="panel.css" />
+    <title>WER Shield</title>
+  </head>
+  <body class="popup">
+    <header>
+      <img src="../icons/shield-48.png" alt="" width="20" height="20" />
+      <strong>WER Shield</strong>
+      <span id="site" class="site"></span>
+    </header>
+
+    <section id="verdict" class="verdict"></section>
+
+    <section class="rows">
+      <div class="row">
+        <label for="trackers">Block third-party trackers</label>
+        <input type="checkbox" id="trackers" />
+      </div>
+      <div class="row">
+        <label for="strip">Remove tracking parameters from addresses</label>
+        <input type="checkbox" id="strip" />
+      </div>
+      <div class="row">
+        <label for="risky">Warn before opening a program</label>
+        <input type="checkbox" id="risky" />
+      </div>
+    </section>
+
+    <section class="counts">
+      <div><span id="blocked">0</span><small>blocked this run</small></div>
+      <div><span id="stripped">0</span><small>addresses cleaned</small></div>
+      <div><span id="suspended">0</span><small>tabs asleep</small></div>
+    </section>
+
+    <!-- The sentence that matters most. A shield icon in a browser's corner
+         is regularly mistaken for the thing that protects the page; it is
+         not, and this says so where the person is already looking. -->
+    <p class="not">
+      This shield does not make a page safe, does not stop a site's scripts,
+      and does not hide your address from the site. It blocks the trackers in
+      its list, cleans addresses, and warns about programs. That is all.
+    </p>
+
+    <footer>
+      <button id="sweep" type="button">Put idle tabs to sleep</button>
+      <button id="open" type="button" class="link">All settings</button>
+    </footer>
+
+    <script src="../lib/core.js"></script>
+    <script src="../ui/popup.js"></script>
+  </body>
+</html>

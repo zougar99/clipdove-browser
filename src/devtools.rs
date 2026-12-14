@@ -135,7 +135,7 @@ impl DevTools {
     /// Remember what one fetch produced, and keep its text for the raw view.
     pub fn record_fetch(&mut self, asked: &str, outcome: &net::FetchOutcome, took_ms: u128) {
         match outcome {
-            net::FetchOutcome::Ok { final_url, status, content_type, charset, body } => {
+            net::FetchOutcome::Ok { final_url, status, content_type, charset, body, .. } => {
                 let level = if (200..300).contains(status) { Level::Info } else { Level::Warn };
                 self.note(
                     level,
@@ -228,6 +228,12 @@ fn describe(block: &crate::model::Block) -> String {
         Block::Pre(text) => format!("pre   {}", one_line(text)),
         Block::Rule => "rule".to_string(),
         Block::Picture(alt) => format!("image {alt}"),
+        Block::Form(form) => format!(
+            "form  {} {} field{}",
+            form.method.to_ascii_uppercase(),
+            form.fields.len(),
+            if form.fields.len() == 1 { "" } else { "s" }
+        ),
     }
 }
 

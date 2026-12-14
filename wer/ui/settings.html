@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<!-- WER Shield's settings. Every section says what it does and, where it
+     matters, what it cannot do - because the interesting half of a security
+     panel is the part that tells you its limits. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="panel.css" />
+    <title>WER Shield settings</title>
+  </head>
+  <body class="settings">
+    <header>
+      <img src="../icons/shield-48.png" alt="" width="24" height="24" />
+      <strong>WER Shield</strong>
+      <span class="site" id="version"></span>
+    </header>
+
+    <h2>Protection</h2>
+    <div class="card">
+      <div class="row">
+        <label for="trackers">Block third-party trackers</label>
+        <input type="checkbox" id="trackers" />
+      </div>
+      <p class="explain">
+        Blocks requests to the hosts in the shield's own list
+        (<span id="trackerCount">0</span> of them: doubleclick, google-analytics,
+        facebook, criteo and so on) when a different site asks for them. A site
+        asking for itself is never blocked. This is not a full blocklist and it
+        is not uBlock Origin: an address that is not in the list is not blocked,
+        whatever it is doing.
+      </p>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <label for="strip">Remove tracking parameters from addresses</label>
+        <input type="checkbox" id="strip" />
+      </div>
+      <p class="explain">
+        Drops parameters that exist only to follow you - <code>fbclid</code>,
+        <code>gclid</code>, <code>msclkid</code> and the rest of a short list.
+        The rest of the address is untouched, so the page is the same page.
+      </p>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <label for="risky">Say something before a program is opened</label>
+        <input type="checkbox" id="risky" />
+      </div>
+      <p class="explain">
+        A download ending in <code>.exe</code>, <code>.msi</code>,
+        <code>.apk</code> or similar is reported with what it is. Nothing is
+        opened, blocked, or deleted: the file is where you asked for it, and the
+        decision is yours. Firefox already asks before it runs an executable;
+        this tells you earlier.
+      </p>
+    </div>
+
+    <h2>Resources</h2>
+    <div class="card">
+      <div class="row">
+        <label for="profile">Resource profile</label>
+        <select id="profile"></select>
+      </div>
+      <p class="explain" id="profileExplain"></p>
+      <p class="explain">
+        <strong>What this can and cannot do.</strong> Firefox decides when a tab
+        can be unloaded. This sets the switches it really reads
+        (<code>browser.tabs.unloadOnLowMemory</code> and the idle threshold) and
+        asks it to unload idle tabs once a minute. It cannot cap RAM, cannot use
+        less than one process, and cannot promise a number. A tab with a form
+        being filled in, a tab playing sound, a pinned tab and the tab you are
+        reading are never unloaded.
+      </p>
+      <div class="row">
+        <button id="sweep" type="button">Put idle tabs to sleep now</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <label for="notify">Say when tabs have been put to sleep</label>
+        <input type="checkbox" id="notify" />
+      </div>
+      <p class="explain">
+        Quiet hours silence this. A window that runs past midnight works: 22 to 7
+        is quiet from ten at night until seven in the morning.
+      </p>
+      <div class="row">
+        <label for="quietFrom">Quiet from</label>
+        <select id="quietFrom"></select>
+      </div>
+      <div class="row">
+        <label for="quietTo">Quiet until</label>
+        <select id="quietTo"></select>
+      </div>
+    </div>
+
+    <h2>This run</h2>
+    <div class="card">
+      <table>
+        <tr><th>Request blocked</th><td class="num" id="c-blocked">0</td></tr>
+        <tr><th>Addresses cleaned</th><td class="num" id="c-stripped">0</td></tr>
+        <tr><th>Tabs put to sleep</th><td class="num" id="c-suspended">0</td></tr>
+      </table>
+      <p class="explain">
+        Counted from what actually happened in this session. They start at zero
+        every time the browser starts, because a total that has been climbing
+        since last month says nothing about now.
+      </p>
+      <div class="row">
+        <button id="reset" type="button">Reset the counters</button>
+      </div>
+    </div>
+
+    <h2>What was noticed</h2>
+    <div class="card">
+      <p class="explain" id="warnings">Nothing yet.</p>
+    </div>
+
+    <h2>What this shield does not do</h2>
+    <div class="card">
+      <p class="explain">
+        It does not block ads that are served from the same site as the page.
+        It does not stop a site's scripts. It does not change your IP address,
+        does not hide you from the site you are visiting, and is not a VPN: a VPN
+        is a tunnel through the operating system, and an extension cannot make
+        one. It does not check a site against a malware database, because there
+        is no such service behind it. Fingerprint protection is left to Firefox's
+        own <code>privacy.resistFingerprinting</code>, which is the real thing;
+        this extension does not pretend to add to it.
+      </p>
+    </div>
+
+    <div class="status" id="status"></div>
+
+    <script src="../lib/core.js"></script>
+    <script src="../ui/settings.js"></script>
+  </body>
+</html>

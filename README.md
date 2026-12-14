@@ -1,5 +1,29 @@
 # ClipDove
 
+Two browsers live in this repository, and they share a name and nothing else.
+
+| | what it is | where |
+| --- | --- | --- |
+| **ClipDove on Gecko** | a real browser: Mozilla's Gecko engine, the engine Firefox and Waterfox are built on, rebuilt with ClipDove's own name, icons and settings | [`gecko/`](gecko/README.md) |
+| **ClipDove Reader** | a small browser of our own written in Rust, which shows a page's words without running its scripts | [`src/`](src/) |
+
+If you want **a browser with tabs, video, scripts and sign-in - the full
+thing** - you want the first one. Read [`gecko/README.md`](gecko/README.md). In
+one line:
+
+```sh
+./gecko/scripts/get-gecko.sh     # clone the engine and put ClipDove's name on it
+cd ../firefox && ./mach bootstrap && ./mach build && ./mach run
+```
+
+The second one is a much smaller program, written from scratch, that reads a
+page and shows its text. It needs no 3 GB toolchain and starts in a second. The
+rest of this file describes that one.
+
+---
+
+## ClipDove Reader: the small one
+
 A small desktop browser written in Rust with eframe/egui. It is our own
 program, not a copy: the window, the tab strip, the reader that turns a page's
 markup into readable text, the fetcher and the saved profile are all written

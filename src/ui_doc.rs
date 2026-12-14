@@ -22,6 +22,9 @@ pub struct DocStyle {
     pub accent: Color32,
     pub base_size: f32,
     pub column_width: f32,
+    /// Set when an extension asked for a different background. None means the
+    /// window's own colour, which is what a page gets by default.
+    pub background: Option<Color32>,
 }
 
 impl DocStyle {
@@ -34,6 +37,7 @@ impl DocStyle {
                 accent: Color32::from_rgb(0x5B, 0x8D, 0xF6),
                 base_size: 15.5,
                 column_width: 1000.0,
+                background: None,
             }
         } else {
             DocStyle {
@@ -43,6 +47,7 @@ impl DocStyle {
                 accent: Color32::from_rgb(0x2C, 0x5C, 0xD6),
                 base_size: 15.5,
                 column_width: 1000.0,
+                background: None,
             }
         }
     }
@@ -195,6 +200,28 @@ fn shape_block(
         Block::Rule => BlockShape { rows: Vec::new(), height: 1.0, gap_after: 16.0, marker: None, rule: true, quote: false },
         Block::Picture(alt) => {
             let spans = vec![Span::italic(format!("[picture: {alt}]"))];
+            let rows = layout_spans(ui, widths, &spans, base - 1.5, col_w, 0.0);
+            let height = rows.iter().map(|r| r.height).sum::<f32>();
+            BlockShape { rows, height, gap_after: 12.0, marker: None, rule: false, quote: false }
+        }
+        Block::Form(form) => {
+            // The form's own shape is only the line of words that introduces
+            // it. The fields are drawn as real inputs by the page area, above
+            // this, because a text layout cannot hold a thing you type into.
+            let what = if form.is_post() {
+                "a form, sent as a POST"
+            } else {
+                "a form, sent in the address"
+            };
+            let count = form
+                .fields
+                .iter()
+                .filter(|f| !f.name.is_empty() && f.kind != "submit")
+                .count();
+            let spans = vec![Span::italic(format!(
+                "[{what}: {count} field{}]",
+                if count == 1 { "" } else { "s" }
+            ))];
             let rows = layout_spans(ui, widths, &spans, base - 1.5, col_w, 0.0);
             let height = rows.iter().map(|r| r.height).sum::<f32>();
             BlockShape { rows, height, gap_after: 12.0, marker: None, rule: false, quote: false }

@@ -19,3 +19,11 @@ craft.json
 /$RECYCLE.BIN
 /autorun.inf
 /build-activity.log
+
+# Python caches from gecko/scripts
+__pycache__/
+*.pyc
+
+# A Mozilla source checkout lives outside this repo; if someone clones one
+# inside it, don't try to commit 3 GB of engine.
+/firefox/

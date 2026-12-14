@@ -1,0 +1,54 @@
+{
+  "manifest_version": 2,
+  "name": "WER Shield",
+  "version": "0.1.0",
+  "description": "Security, privacy, resources and settings for WER Browser. Every panel says what it actually did; nothing here claims a protection it does not perform.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "shield@wer.browser",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      }
+    },
+    "gecko_android": {
+      "strict_min_version": "142.0"
+    }
+  },
+  "icons": {
+    "48": "icons/shield-48.png",
+    "96": "icons/shield-96.png"
+  },
+  "permissions": [
+    "storage",
+    "tabs",
+    "notifications",
+    "webRequest",
+    "webRequestBlocking",
+    "<all_urls>"
+  ],
+  "optional_permissions": [],
+  "background": {
+    "scripts": [
+      "lib/core.js",
+      "background.js"
+    ],
+    "persistent": false
+  },
+  "browser_action": {
+    "default_title": "WER Shield",
+    "default_popup": "ui/popup.html",
+    "default_icon": {
+      "48": "icons/shield-48.png",
+      "96": "icons/shield-96.png"
+    }
+  },
+  "options_ui": {
+    "page": "ui/settings.html",
+    "open_in_tab": true,
+    "browser_style": false
+  },
+  "content_security_policy": "script-src 'self'; object-src 'none'"
+}

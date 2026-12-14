@@ -1,0 +1,25 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+# Build WER on macOS (Apple silicon or Intel).
+#
+# Put this file at the top of your mozilla source checkout (or copy its lines
+# into ~/.mozconfig) and run ./mach build. See gecko/README.md.
+
+ac_add_options --enable-application=browser
+ac_add_options --with-branding=browser/branding/wer
+
+ac_add_options --enable-optimize
+ac_add_options --disable-debug
+ac_add_options --enable-release
+
+ac_add_options --disable-updater
+ac_add_options --disable-checking-updates
+
+# The name that shows under the icon in Finder and the Dock.
+ac_add_options --with-app-basename=WER
+
+export MOZ_OBJDIR=@TOPSRCDIR@/obj-wer
+
+mk_add_options MOZ_MAKE_FLAGS="-j$(sysctl -n hw.ncpu)"
