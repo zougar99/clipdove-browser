@@ -43,6 +43,43 @@ pub enum LocalAccessDecision {
 the approval to it. It carries **no** `bool`, so a caller cannot short-circuit
 the dialog.
 
+### 1.1.1 What `Destination` has to be
+
+A URL string is not precise enough. Two different strings can reach the same
+host, and one string can reach two different hosts depending on DNS. The
+approval therefore has to be bound to something that cannot drift:
+
+```rust
+/// The thing a person approved, identified so that a later request can prove
+/// it is the same thing.
+pub struct Destination {
+    /// scheme + host + port, normalised. NOT a substring of the URL.
+    authority: String,
+    /// the resolved addresses that were on screen when the person agreed.
+    /// A later hop resolving to a different address is a different destination.
+    addresses: Vec<std::net::IpAddr>,
+    /// the port is inside `authority`, repeated here because it is the
+    /// part most often normalised away by accident.
+    port: u16,
+}
+```
+
+Why the resolved addresses are part of the identity:
+
+- **DNS rebinding** — if the approval were bound to the *name*, the name could
+  resolve inward the second time. Binding to the addresses that were approved
+  means a different answer is a **different destination**, and the approval does
+  not apply.
+- **Redirect** — the new hop's authority is a different one, so a
+  `Destination` comparison fails and the approval is not inherited.
+- **Normalisation** — `0127.0.0.1`, `0x7f.1`, and `127.0.0.1` are the same host.
+  Comparing strings would treat them as different destinations reachable by the
+  same approval. Normalise the authority before it is stored, and compare the
+  normalised form.
+
+`Destination` must implement `PartialEq` over all three fields. Comparing
+authority alone is the bug this section exists to prevent.
+
 ### 1.2 The approval is not copyable — this answers the warning
 
 The review raised: *"just passing a copyable `RequestContext` does not guarantee
@@ -65,15 +102,41 @@ pub struct LocalApproval {
   from the one place that shows the dialog;
 - the request takes it **by value**, so using it consumes it.
 
-Rust enforces this at compile time: after
-`net::request(url, ctx_with(approval))` returns, `approval` has been moved and
-any second use is a **compile error**, not a security bug found in testing.
-That is stronger than anything a `bool` can offer and it costs nothing at
-runtime.
+### 1.2.1 Correction: "used twice is a compile error" was wrong
 
-**What it does not enforce, stated plainly:** it prevents reusing *one* approval
-value. It does not prevent a caller from showing the dialog again. That is fine
-— a second dialog is a second decision by the person, which is the whole point.
+An earlier draft of this document claimed that using an approval twice would not
+compile. **That claim was false and is withdrawn.**
+
+```rust
+let first  = admit(&mut ctx);   // Some(LocalApproval { .. }) — moved out
+let second = admit(&mut ctx);   // None
+```
+
+This **compiles**. `Option::take()` leaves `None` behind; the second call returns
+`None`. No borrow-checker error, no type error. The non-`Clone` property stops a
+value from being *duplicated*, and nothing more. It was a real guarantee dressed
+up as a stronger one, which is exactly the failure mode this project keeps
+correcting.
+
+The guarantee that actually holds, stated at its true strength:
+
+| property | enforced by |
+| --- | --- |
+| the approval cannot be copied | no `Clone`/`Copy` — **compile time** |
+| it moves by ownership | taken by value — **compile time** |
+| it can be consumed only once | `Option::take` leaves `None` — **runtime, fails closed** |
+| a second attempt gets nothing | `None` is not an approval; the caller must refuse — **runtime** |
+| it cannot be minted by a caller | no public constructor — **compile time** |
+| it cannot be reused across a redirect, a form or another request | fresh context per hop, no approval carried — **by construction** |
+
+The important half is now explicit rather than implied: **the second use fails
+closed because `None` is not a permission, and `admit` must treat `None` as
+`Deny`, not as "no opinion".** That is a code constraint the patch has to honour
+and a test has to prove — it is not something the type system gives us.
+
+**What neither property enforces:** that the person was asked at all. A caller
+can decline to show the dialog. That is a code-review property, not a
+type-system one, and it should stop being described as if it were free.
 
 ```rust
 pub struct RequestContext {
@@ -274,21 +337,113 @@ migration. The same is true of the three gates: each is a handful of lines.
 **The trust boundary is broken in a small, contained place.** That is why it is
 worth fixing properly rather than patching the IPv6 arm.
 
+### 2.8 `safety::is_local` has a second caller, and it is not an authorisation
+
+`grep -rn "is_local(" src/` outside its own definition gives three real call
+sites:
+
+| caller | what it does with the answer |
+| --- | --- |
+| `page.rs:203` | **sets `Reach` — this is the authorisation use** |
+| `main.rs:311-312` | the self-test asserting the predicate classifies addresses |
+| `safety.rs:191, 205` | its own tests |
+
+So `safety::is_local` has exactly **one** authorisation caller. The instruction
+"remove its authority as an independent security decision, but review every
+caller before deleting it" is satisfiable precisely: **the function survives as
+a classifier, `page.rs:203` stops using it to decide, and the self-test keeps
+testing it.**
+
+`is_local` stays in `safety.rs`. It stops being consulted by anything that
+grants a permission. That is a smaller change than deleting it, and it keeps a
+tested predicate instead of removing tests along with a vulnerability.
+
 ## 3. The review's six conditions, checked
 
 | condition | status |
 | --- | --- |
 | no leftover `allow_local: bool` that bypasses the new policy | **not yet possible** — `Ask.allow_local` (§2.3) must be deleted in the same patch, or the skeleton sits next to a live bypass |
-| the approval cannot be reused by form, link or redirect | **satisfied by design** — no `Clone`, consumed via `&mut`, redirect builds a fresh context with no approval |
+| the approval cannot be reused by form, link or redirect | **partly by design, partly by code** — no `Clone`, taken via `&mut`, redirect builds a fresh context with no approval; but §1.2.1 shows a second `take()` merely returns `None`, so **`admit` must map `None` to `Deny`** and a test must prove it |
 | the approval is not stored in tab, profile or disk | **satisfied** — `LocalApproval` has no serde, no field anywhere on `Tab`, `Store`, or `Prefs`; it lives on the stack of one dispatch |
 | adding the signatures changes no security behaviour | **satisfied** — none of the above is compiled; nothing calls it |
 | no claim that this compiles before trying | **this document makes no such claim** |
-| the interfaces agree with the real call sites | **§2 is the answer, and four of six points say: change the call sites first** |
+| the interfaces agree with the real call sites | **§2 is the answer, and five of eight points say: change the call sites first** |
 
 The two that are not yet satisfiable are the two that matter, and they are the
 argument for patching **`Ask` and the three gates together**, not in stages.
 
 ---
+
+## 3.1 The pending-approval state machine (decision B)
+
+`page.rs` must not open a dialog from a worker thread. The confirmation belongs
+to the UI thread, which means `app.rs` needs a state between "asked" and "sent".
+Sketched as states, not code:
+
+```
+                navigation / form / redirect hop
+                              |
+                              v
+                    resolve addresses            (worker or UI, unchanged)
+                              |
+                              v
+                     +------------------+
+                     |   admit(ctx)     |   initiator decides *whether*,
+                     +------------------+   gate decides *which addresses*
+                        |            |
+                   public            local
+                        |            |
+                        v            v
+                    dispatch    +---------------------+
+                                | PendingApproval     |
+                                |  request_id         |
+                                |  destination        |   <- 1.1.1
+                                |  tab_id             |
+                                +---------------------+
+                                   |            |
+                              Deny/close      Approve
+                                   |            |
+                                   v            v
+                              cancelled    LocalApproval
+                                                |
+                                                v
+                                          dispatch once
+```
+
+### 3.1.1 The five rules, and where each one lives
+
+| rule | enforced by |
+| --- | --- |
+| closing the dialog is a refusal | the state has exactly two exits; "closed" takes the `Deny` edge, there is no third |
+| switching tabs does not grant it | `PendingApproval` is keyed by `(tab_id, request_id)`; a different tab cannot match |
+| bound to the original request and the exact destination | `Destination` (1.1.1) is compared, not trusted |
+| no other worker can use it | `LocalApproval` is not `Clone` and is owned by the one dispatch |
+| cancelling while pending must not later execute | the pending entry is **removed** on cancel; approve-after-cancel finds nothing and does nothing |
+
+### 3.1.2 The one that is easy to get wrong
+
+"Cancel while pending" and "approve just after cancel" are a race the UI can
+produce with one click each. The rule that makes it safe is not a flag on the
+approval: it is that **the pending entry is owned by the request and removed
+when the request ends** — cancel, navigate away, tab closed, window closed. An
+approve that arrives for a request id that is no longer pending finds no entry
+and is discarded. It does not resurrect a cancelled request.
+
+This also gives the answer to ADR-001 §5.1.3 ("in-flight local request is
+cancelled when permission is withdrawn"): a pending approval *is* an in-flight
+request, and it is cancelled by the same removal.
+
+### 3.1.3 What this costs in `app.rs`
+
+`app.rs` is 3852 lines (S-06). This adds a state field, a match arm in the render
+path, and removal points on cancel/navigate/close. It is small code in a large
+file, and **it is the part of this work most likely to be got subtly wrong**,
+because the bugs here are "an approval survived a tab close" rather than
+"the gate returned the wrong bool".
+
+That is worth saying out loud now: the gate is a predicate and can be unit
+tested to death. The state machine cannot, and needs a test that closes a tab
+while a dialog is open.
 
 ## 4. What I would change in the plan
 
@@ -301,21 +456,56 @@ next to it leaves two authorities, and the old one is the one currently wired
 up. Any code written in between would have to choose, and the safe choice is not
 the obvious one.
 
-Suggested revision:
+### 4.1 The agreed order
 
-1. **delete `Ask.allow_local`, delete `set_allow_local`, delete `Reach`** — the
-   old authority goes first, and the code does not compile until replaced;
-2. land `RequestInitiator` + `admit` + `address_is_local` — one gate, both
-   families;
-3. wire the three call sites (`app.rs:720`, `app.rs:3540`, `fetcher.rs:97`);
-4. the `app.rs` pending state for Option B;
-5. the eight acceptance tests from ADR-001 §4.
+| stage | content |
+| --- | --- |
+| 1 + 2 | delete the old gates and the bypass **and** land `RequestInitiator` + `admit` + `address_is_local`, **one atomic commit** |
+| 3 | wire navigation, form and download to the one policy |
+| 4 | the pending-approval state machine (§3.1) |
+| 5 | tests: IPv4, IPv6, IPv4-mapped, link-local, redirect, form, download |
+| 6 | compile + tests + integration verification |
 
-Steps 1 and 2 are one commit, because between them the code does not build.
+Stages 1 and 2 share a commit because between them the tree does not build.
 That is not a style preference: a state where the old gate is gone and the new
-one is not there yet is the only state worse than today.
+one is not there yet is the only state worse than today. **The working tree may
+be broken mid-edit; the commit may not be.** If the work cannot be completed,
+nothing is pushed.
+
+`is_local` is **not** deleted — §2.8. It loses its authority, not its existence.
+It was reviewed caller by caller before this was written, and it has exactly one
+authorisation caller.
+
+### 4.2 The claim that ends this phase
+
+Nothing is merged until tests show, executably:
+
+1. a form on a public page cannot reach `127.0.0.1`;
+2. a form on a public page cannot reach `[::1]`;
+3. a redirect does not inherit the approval, and a private target is refused;
+4. a download has its own explicit policy and does not borrow navigation's.
 
 ---
+
+## 4.3 Status of this document
+
+The three reservations are answered:
+
+1. **atomic commit** — accepted, §4.1. The tree may be broken; the commit may
+   not be. If it cannot be finished, nothing is pushed.
+2. **"used twice is a compile error"** — **the claim was wrong**, corrected in
+   §1.2.1 with the guarantee restated at its real strength and `admit` required
+   to fail closed on `None`.
+3. **state machine** — designed in §3.1, with the five rules mapped to what
+   enforces each, and the cancel/approve race named as the hard part.
+
+Two things the review did not ask for and this document adds: `Destination`
+must include the **resolved addresses** (§1.1.1), and `is_local` is reviewed
+caller-by-caller and **kept as a classifier** rather than deleted (§2.8).
+
+**This document is now the design. The implementation must follow it, not
+re-interpret it.** If the code disagrees with a section here, that is a decision
+to be raised, not silently resolved in the patch.
 
 ## 5. What this document does not establish
 
