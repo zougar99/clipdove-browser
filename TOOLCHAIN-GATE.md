@@ -1,6 +1,7 @@
 # Toolchain gate — what is needed before any implementation
 
-**Date:** 2026-12-13 · **Branch:** `arena/274db89f-clipdove-browser`
+**Status: BLOCKED / HARD STOP · Phase decision: HOLD · Date:** 2026-12-13
+**Branch:** `arena/274db89f-clipdove-browser`
 **Blocks:** stages 1–6 of `SKELETON-REVIEW.md` §4.1
 
 Implementation is stopped until the checks below actually run. The reason is not
@@ -138,6 +139,41 @@ If `metadata_exit=0` the JSON is worth reading. **If it is non-zero, read
 `metadata.stderr.txt` before concluding anything** — a non-zero exit is not a
 verdict about the lockfile until the message says which failure it was.
 
+### 0.6.1 The same sequence in PowerShell
+
+The project is developed on Windows, so this is the form that will actually be
+run. Do not substitute `2>&1` — it merges the two streams and destroys the file
+separation that makes the result diagnosable.
+
+```powershell
+git clone --branch arena/274db89f-clipdove-browser --single-branch https://github.com/zougar99/clipdove-browser
+cd clipdove-browser
+git rev-parse HEAD
+git status --short
+rustc --version
+cargo --version
+rustup show
+cargo metadata --format-version 1 --locked > metadata.json 2> metadata.stderr.txt
+$metadataExit = $LASTEXITCODE
+"metadata exit=$metadataExit"
+Get-Item metadata.json, metadata.stderr.txt | Select-Object Name, Length
+git status --short Cargo.lock
+git diff -- Cargo.lock
+```
+
+Three details that are not style:
+
+- **`$LASTEXITCODE` is captured on the line immediately after the command.** Any
+  intervening statement — including a `Select-String` or an `echo` that runs
+  something — can overwrite it, and then the recorded exit code belongs to a
+  different command.
+- **`>` and `2>` on one line**, so `metadata.json` and `metadata.stderr.txt` stay
+  separate files rather than one interleaved stream.
+- **`Get-Item ... | Select Name, Length`** is not decoration. A `metadata.json`
+  of 0 bytes with exit 0 is a different situation from a 0-byte file with a
+  non-zero exit, and the byte count is the cheapest way to tell them apart
+  before reading either.
+
 ## 0.7 Phase status — the single authority
 
 Anything not in this table is not agreed. If another document disagrees with it,
@@ -157,6 +193,20 @@ this one is right and the other is stale.
 **Design is frozen until new evidence arrives.** The standing rule: ADR-001 and
 ADR-002 are not reopened without new evidence or an explicit change in
 requirements. Neither has been reopened since acceptance.
+
+**Phase decision: HOLD.** There is no technical justification for moving to
+implementation before results arrive from a machine with a working Rust
+toolchain. The five points below are the ones that must stay true for that to
+remain correct:
+
+1. `cargo metadata` did not run — there is **no** result on whether `Cargo.lock`
+   is sound.
+2. The `browserworks-app` name mismatch is a **hypothesis**, not an established
+   cause. It stays a hypothesis until the real resolver output is seen.
+3. ADR-001 and ADR-002 are **accepted and frozen**.
+4. **No code change, no build claim, no test-success claim.**
+5. Any other document that contradicts this table is **stale until proven
+   otherwise** — including earlier sections of this one.
 
 **One step is outstanding, and it is not mine to take:** `metadata.json`,
 `metadata.stderr.txt`, and `git diff -- Cargo.lock` from a machine with a working
