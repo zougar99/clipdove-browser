@@ -12,6 +12,70 @@ twice more.
 
 ---
 
+## 0. The gate, executed — 2026-12-13, requested by the user
+
+Run from the repository root, in order. **Full results, verbatim.**
+
+| # | command | exit | stdout / stderr |
+| --- | --- | --- | --- |
+| 1 | `rustc --version` | **127** | `rustc: command not found` |
+| 2 | `cargo --version` | **127** | `cargo: command not found` |
+| 3 | `rustup show` | **127** | `rustup: command not found` |
+| 4 | `cargo metadata --format-version 1 --locked` | **127** | `cargo: command not found` · **stdout: 0 bytes** |
+| 5 | `cargo check --locked` | **127** | `cargo: command not found` |
+| 6 | `cargo test --locked` | **127** | `cargo: command not found` |
+
+**There is no `metadata` output to analyse.** The command produced zero bytes of
+stdout. Priority 1 of this phase — the real `Cargo.lock` diff — remains
+**unmeasured**, and it is unmeasurable in this environment rather than merely
+undone.
+
+### 0.1 What the environment is
+
+```
+PATH          /usr/local/bin:/usr/bin:/bin:/usr/local/games:/usr/games
+OS            Linux 6.1.158+ x86_64
+              Debian GNU/Linux 12 (bookworm)
+uid           1001 (not root)
+env           no RUSTUP_*, no CARGO_* variables set
+```
+
+### 0.2 Every place a toolchain could be, checked
+
+```
+~/.cargo                    does not exist
+~/.rustup                   does not exist
+/usr/local/cargo            does not exist
+/usr/local/rustup           does not exist
+/opt/rust                   does not exist
+/usr/lib/rustlib            does not exist
+find / -maxdepth 6 -name 'rustc' -o -name 'cargo' -o -name 'rustup'   →  nothing
+```
+
+Not "not on PATH" — **not present anywhere on the filesystem.**
+
+### 0.3 Whether it can be installed here
+
+| route | measurement |
+| --- | --- |
+| `apt-get` | binary exists, but **uid 1001** — not root, so no system install |
+| `static.rust-lang.org` | `SSL_ERROR_SYSCALL`, http 000 — blocked |
+| `sh.rustup.rs` | `SSL_ERROR_SYSCALL`, http 000 — blocked |
+| `deb.debian.org` | `Empty reply from server`, http 000 — blocked |
+| `wine` / `wine64` | not installed |
+
+Every install route is closed: no privilege, and the three hosts that would
+carry a toolchain are unreachable. This is not a configuration problem I can
+fix. **It is a hard stop.**
+
+### 0.4 What is *not* blocked
+
+`api.github.com` and `registry.npmjs.org` are reachable. Earlier attempts to get
+a working compiler from those are recorded in the session as dead ends
+(`pypi.org/pypi/rustc-bin` ships `cargo` and `libstd` but **no
+`librustc_driver`**; the npm packages carry no usable Linux `rustc`). Not
+retried.
+
 ## 1. State of this environment
 
 Measured, not assumed:
