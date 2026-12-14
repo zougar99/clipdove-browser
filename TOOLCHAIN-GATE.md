@@ -120,6 +120,7 @@ git status --short
 rustc --version
 cargo --version
 rustup show
+git status --short Cargo.lock          # BEFORE - evidence, not an echo
 cargo metadata --format-version 1 --locked \
   > metadata.json 2> metadata.stderr.txt
 metadata_exit=$?
@@ -154,6 +155,7 @@ git status --short
 rustc --version
 cargo --version
 rustup show
+git status --short Cargo.lock          # BEFORE - evidence, not an echo
 cargo metadata --format-version 1 --locked > metadata.json 2> metadata.stderr.txt
 $metadataExit = $LASTEXITCODE
 "metadata exit=$metadataExit"
@@ -171,11 +173,22 @@ and comes before reading any content:
 ```powershell
 try {
     $meta = Get-Content metadata.json -Raw | ConvertFrom-Json
-    "json ok - packages: $($meta.packages.Count)"
+    if (-not ($meta.PSObject.Properties.Name -contains 'packages')) {
+        "json parses but has no packages field - unexpected schema"
+    } elseif ($meta.packages -isnot [array]) {
+        "packages is not an array - unexpected schema"
+    } else {
+        "json ok - packages is an array of $($meta.packages.Count)"
+    }
 } catch {
     "json INVALID - read metadata.stderr.txt"
 }
 ```
+
+`packages.Count` on its own is not a validity check: in PowerShell `.Count` on a
+single object returns `1`, on a missing field returns `$null` silently, and on a
+string returns its length. **The field has to be present, and it has to be an
+array**, before its length means anything.
 
 Four things must hold before the JSON means anything, and each answers a
 different question:
@@ -185,11 +198,49 @@ different question:
 | exit code is 0 | the command ran and reported success |
 | `metadata.stderr.txt` is empty (or explained) | nothing was reported alongside |
 | the file parses as JSON | the bytes are a complete document |
-| `git diff -- Cargo.lock` is understood | resolution did **not** rewrite the lockfile |
+| `git diff -- Cargo.lock` is **read**, not interpreted alone | whether the file moved, and whether this command moved it |
 
-The fourth is not a formality. If `metadata` succeeds **and** `Cargo.lock`
-changes, the lockfile did not agree with the manifest, and the diff is the
-finding — not a side effect.
+**The fourth does not have a conclusion, and the earlier draft of this section
+gave it one. Withdrawn.**
+
+I wrote that a successful `metadata` with a changed `Cargo.lock` means "the
+lockfile did not agree with the manifest". **That inference is not licensed**, and
+it repeats the same error corrected elsewhere in this project: putting a
+conclusion where a measurement belongs.
+
+`--locked` does not mean "resolve and then write". It means **refuse to write**:
+Cargo is supposed to *error* when the manifest would require a lockfile update.
+So a lockfile that changed in the same run is not the natural consequence of
+success — it is a contradiction that needs explaining before anything else:
+
+| pre-state | exit code | lockfile after | meaning |
+| --- | --- | --- | --- |
+| clean | 0 | unchanged | normal success |
+| clean | 0 | **changed** | contradicts `--locked`. Needs explaining. **Not yet a verdict.** |
+| clean | non-zero | unchanged | refusal — read stderr for which one |
+| clean | non-zero | changed | two things happened; find out what |
+| **dirty** | any | any | **the diff was already there** — see below |
+
+The first thing to establish is **that the command caused the change**, and that
+is not knowable from one measurement. It needs the state before and after:
+
+```powershell
+git status --short Cargo.lock          # BEFORE  - must be empty
+cargo metadata --format-version 1 --locked > metadata.json 2> metadata.stderr.txt
+$metadataExit = $LASTEXITCODE
+git status --short Cargo.lock          # AFTER
+git diff -- Cargo.lock                 # what, if anything, moved
+```
+
+`git status --short Cargo.lock` **before** running anything is now a required
+step, not an echo of `git status --short`. A tree that was already dirty produces
+a diff that has nothing to do with this command, and the pre-check is the only
+thing that distinguishes the two.
+
+**What a changed lockfile under a successful `--locked` would mean is a question
+for the evidence, not for this paragraph.** Candidates — a Cargo behaviour change
+across versions, a `Cargo.lock` written by a different resolver, an unrelated
+process writing the file — none of which can be ranked from here.
 
 Three details that are not style:
 
