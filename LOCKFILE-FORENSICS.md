@@ -46,8 +46,13 @@ manifest was renamed afterwards, in the same commit, without regenerating it.
 
 ## 2. Is the root name the *only* difference? — findings
 
-**Verdict: within everything a reading can check, the root name is the only
-discrepancy found. Two caveats make that short of proof (§5).**
+**Verdict: the root package name is the only difference a static reading found.**
+
+That sentence has to stay scoped. It means: **the only difference this static
+analysis of the two files revealed** — not "the only difference Cargo will
+discover during resolution". A static reading does not stand in for Cargo; Cargo
+can find an additional discrepancy in metadata, resolution, or package features
+that reading text cannot see. See §5.
 
 ### 2.1 Everything that is consistent
 
@@ -177,6 +182,43 @@ code compiles or the tests pass.
 
 ---
 
+## 4.1 Decision: method B — manual root-package rename only
+
+**Selected over A. Not executed — awaiting explicit approval to edit the file.**
+
+Why B: the goal is to correct the root name, not to update dependencies. A
+re-runs resolution and can move the dependency graph; B cannot, because it edits
+one identifier and touches nothing else.
+
+**The change, exactly:** `Cargo.lock:172`, `browserworks-app` → `clipdove-browser`.
+
+The target was checked before writing this down:
+
+| check | result |
+| --- | --- |
+| occurrences of `browserworks` in `Cargo.lock` | **1** — line 172 only |
+| other packages referencing `browserworks-app` as a dependency | **none** |
+| line endings around it | LF, no CRLF anywhere in the file |
+| `.gitattributes` | none; `core.autocrlf` unset |
+
+So the diff is one line, and there is no second reference to miss.
+
+### 4.2 Acceptance conditions for B — all six, or it does not count
+
+1. **The only change is `browserworks-app` → `clipdove-browser`** inside
+   `Cargo.lock`.
+2. **No version, checksum, source or dependency reference changes** — not one
+   byte elsewhere.
+3. **`git diff -- Cargo.lock` is reviewed line by line** before anything is kept.
+4. **`cargo metadata --format-version 1 --locked` exits 0 on Linux and Windows.**
+5. **If it fails: HOLD.** Do **not** fall back to A and do **not** generate a new
+   lockfile. Read the error message first, and analyse it before anything else.
+6. **A green metadata step is not a build.** Compilation and tests are separate
+   stages and remain `not run` until they actually run.
+
+**B is not "successful" because the edit is small.** Success means **Cargo
+accepts the file on both platforms** (§4.2.4). Nothing less.
+
 ## 5. Caveats on "the root name is the only difference"
 
 Two honest limits:
@@ -191,5 +233,18 @@ Two honest limits:
    §3.1(3) exists: a fresh resolve might pick newer versions, and that diff would
    mean something different from the name change.
 
-No repair is performed. **Approval is requested for a method (§3.3) and for the
-plan above.**
+## 6. Status
+
+**Method B is selected; no repair is performed.** The edit to `Cargo.lock:172`
+waits for **explicit approval**.
+
+What is decided: the method, the one-line change, and the six acceptance
+conditions in §4.2.
+
+What is still unproven, and what the next measurement has to settle: **that
+`cargo metadata --locked` accepts the renamed file on Linux and Windows.** Until
+that returns 0 on both, the root-name explanation remains the strongest available
+hypothesis and not a confirmed verdict.
+
+**HOLD continues. ADR-001 and ADR-002 are untouched — a lockfile repair does not
+affect them.**
