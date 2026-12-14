@@ -387,6 +387,63 @@ step after it is **skipped**: `Check`, `Unit tests`, `Self-tests (headless)`,
 3. Because step 1 fails, **no compile and no test has ever run in CI either**.
    `Check`, `Unit tests` and `Release build` are all `skipped`, not `success`.
 
+### 0.6.3 The failure message — supplied by the user from the job logs
+
+The log host is unreachable from this environment, so the message below was read
+by the user from the run page. **Attributed to the user, not to a measurement made
+here.**
+
+Linux, exit 101:
+
+```
+error: cannot update the lock file
+.../Cargo.lock because --locked was passed to prevent this
+```
+
+Windows, exit 1: the same message.
+
+**This is the reason, not a code.** Cargo reached dependency resolution and
+decided `Cargo.lock` must be updated; `--locked` refused. So the earlier reading
+of exit 101 — "Cargo failed" — is now superseded by the actual message. Three
+things stay precise:
+
+1. exit 101 on Linux proves **Cargo failed**, and the message is what says why.
+2. exit 1 on Windows proves **the step failed**. The user reports the same message
+   on both; that is the user's observation, not something measured here.
+3. Because Metadata failed, `Check`, `Unit tests` and `Release build` are
+   **skipped**. **Nothing can be concluded about whether the code compiles.**
+
+### 0.6.4 What the lockfile mismatch is, and is not
+
+`Cargo.toml` names the package `clipdove-browser`; `Cargo.lock` records the root
+package as `browserworks-app`, and has **no entry named `clipdove-browser`** among
+its 317 packages. Present at both `cd58acf` and `60c8204`.
+
+That is a **direct and strong explanation** for why Cargo wants to update the
+lockfile: the root package name changed and the lockfile still carries the old one.
+
+What is still **not** established:
+
+- **which** manifest or dependency change forced the rewrite — the name mismatch
+  is an explanation, not a proof that it is the only one;
+- that this is the **only** thing `--locked` would refuse — a second discrepancy
+  could exist behind the first, and would only surface after this one is fixed.
+
+### 0.6.5 The run tested a merge commit, not the PR head
+
+Corrected from the API, not from assumption:
+
+| field | value |
+| --- | --- |
+| `event` | **`pull_request`** (not `push`) |
+| `head_sha` | `cd58acf` (at the time of the run) |
+| tested ref | merge commit **`77cc413`** = `cd58acf` merged into `89e533a0` |
+| current PR head | `60c8204` |
+
+So run `49191344051` did **not** test `60c8204` directly. The name mismatch is
+present in both, but **that is not the same as saying the run measured
+`60c8204`**, and the two must not be conflated when the fix is re-run.
+
 **What it does not prove, and must not be read as:**
 
 - **Why** metadata fails. Exit 101 is "Cargo failed"; it is not a reason. The job
@@ -419,7 +476,7 @@ this one is right and the other is stale.
 | ADR-002 mixed resolution sets | **Accepted — Option C** | normative rule, §3.1 |
 | `SKELETON-REVIEW.md` | **Stable** | design agreed; no code written from it |
 | `TOOLCHAIN-GATE` | **BLOCKED / HOLD** | six commands, six 127 |
-| `Cargo.lock` validation | **not done** | local `metadata` never ran; CI `metadata --locked` **fails** on both platforms (exit 101 / exit 1) |
+| `Cargo.lock` validation | **reason known, not fixed** | `--locked` refuses: root package name mismatch (`browserworks-app` vs `clipdove-browser`) |
 | Compilation / Tests | **not run** | locally no result; in CI all steps after `Metadata` are **skipped** |
 | Tests | **not done** | no `test` result exists |
 | Code changes | **none** | `git status --short` empty |
@@ -453,6 +510,25 @@ alone.** Either one on its own is a fact about one file at one moment; the
 question is whether *this command* changed *this file*, and that needs the
 before/after pair.
 
+### 0.7.1 Next step: a reviewed lockfile change, not a guess
+
+The diagnosis is ahead of the fix, and the fix has not been made.
+
+**What is decided:** prepare a change to `Cargo.lock` derived from the correct
+manifest, then **review the entire diff before accepting it**, then re-run CI
+against `60c8204` or the fix commit.
+
+**What is not decided and must not be assumed:**
+
+- **How** the lockfile is regenerated. `cargo generate-lockfile` was **rejected**
+  earlier in this project and stays rejected. Whether the change is a targeted
+  root-name edit, or a tool-generated lockfile reviewed line by line, is a choice
+  that depends on the actual diff — and the diff does not exist yet.
+- That the root-name mismatch is the **only** refusal — see 0.6.4.
+
+**No file is changed yet.** Diagnosis advanced; the fix and its verification are
+still to be done.
+
 **Design is frozen until new evidence arrives.** The standing rule: ADR-001 and
 ADR-002 are not reopened without new evidence or an explicit change in
 requirements. Neither has been reopened since acceptance.
@@ -476,7 +552,7 @@ remain correct:
 Rust toolchain. Nothing in the code changes until the dependency graph and the
 lockfile can be checked.
 
-### 0.7.1 A note on `HEAD`
+### 0.7.2 A note on `HEAD`
 
 This session reports `HEAD = a026fee` (`a026feec213caa711fdadbca315b4a33ec1782b7`)
 on `arena/274db89f-clipdove-browser`, with a clean tree and a **shallow** clone.
